@@ -37,7 +37,24 @@ const touchPrimary = !hasFinePointer(window)
 </script>
 
 <template>
-  <div class="flex h-dvh overflow-hidden bg-slate-900 text-slate-200">
+  <!-- On phones the shell is sized to the visible area (see viewportBox in
+       stores/ui.ts), so the keyboard does not cover the bottom of the terminal.
+       Desktop keeps h-dvh. -->
+  <div
+    class="flex overflow-hidden bg-slate-900 text-slate-200"
+    :class="touchPrimary ? '' : 'h-dvh'"
+    :style="
+      touchPrimary
+        ? {
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            top: `${ui.viewportBox.top}px`,
+            height: `${ui.viewportBox.height}px`,
+          }
+        : undefined
+    "
+  >
     <!-- Sidebar: icon rail 640–1024px, full at ≥1024px, phones get BottomNav instead. -->
     <AppSidebar v-if="!touchPrimary" />
 
