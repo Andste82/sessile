@@ -79,6 +79,40 @@ func TestModeScanner(t *testing.T) {
 			in:   "\x1b[4h\x1b[25h",
 		},
 		{
+			name: "kitty keyboard protocol: push, as Claude Code or neovim do",
+			in:   "\x1b[>1u",
+			want: termModes{kittyFlags: 1},
+		},
+		{
+			name: "kitty keyboard protocol: the program's own pop undoes its push",
+			in:   "\x1b[>1u\x1b[<u",
+		},
+		{
+			name: "kitty keyboard protocol: pop only removes the top entry",
+			in:   "\x1b[>1u\x1b[>5u\x1b[<1u",
+			want: termModes{kittyFlags: 1},
+		},
+		{
+			name: "kitty keyboard protocol: set, or and clear on the top entry",
+			in:   "\x1b[>1u\x1b[=4;2u\x1b[=1;3u",
+			want: termModes{kittyFlags: 4},
+		},
+		{
+			name: "modifyOtherKeys level 2, and its reset",
+			in:   "\x1b[>4;2m",
+			want: termModes{modifyOther: 2},
+		},
+		{
+			name: "modifyOtherKeys reset without a value",
+			in:   "\x1b[>4;2m\x1b[>4m",
+		},
+		{
+			// `CSI u` is restore-cursor and `CSI m` is SGR; neither has the
+			// prefix byte that makes it a keyboard-protocol sequence.
+			name: "restore cursor and SGR are not the keyboard protocol",
+			in:   "\x1b[1u\x1b[4;2m\x1b[>0;1m",
+		},
+		{
 			name: "modes that are none of our business are ignored",
 			in:   "\x1b[?12h\x1b[?2026h\x1b[?1049h",
 			want: termModes{alt: "1049"},
@@ -197,6 +231,11 @@ func TestPreamble(t *testing.T) {
 			modes: termModes{wrapOff: true},
 			want:  "\x1b[?7l",
 		},
+		{
+			name:  "extended keyboard reporting",
+			modes: termModes{kittyFlags: 1, modifyOther: 2},
+			want:  "\x1b[>1u\x1b[>4;2m",
+		},
 	}
 
 	for _, tc := range tests {
@@ -218,6 +257,7 @@ func TestPreambleRoundTrips(t *testing.T) {
 		{alt: "47", cursorHidden: true, wrapOff: true},
 		{mouse: "1000", mouseEnc: "1015", focusReport: true, appCursor: true, appKeypad: true},
 		{bracketedPaste: true},
+		{kittyFlags: 5, modifyOther: 2},
 		{},
 	}
 	for _, want := range states {

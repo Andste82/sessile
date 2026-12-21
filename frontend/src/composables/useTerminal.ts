@@ -10,6 +10,15 @@ import { useUiStore } from "@/stores/ui";
 import { loadSymbolFont, symbolFontFamilies } from "@/utils/fonts";
 import { planReconnect, type ConnStatus } from "@/utils/reconnect";
 import { encodeResize, parseControl, sessionWsURL } from "@/api/wsProtocol";
+import {
+  encodeShiftEnter,
+  kittyFlags,
+  kittyPop,
+  kittyPush,
+  kittySet,
+  newKeyboardProtocol,
+  resetKeyboardProtocol,
+} from "@/utils/extendedKeys";
 import { isCompositionArtifact, isImeKey, shouldFlushIme } from "@/utils/ime";
 import {
   isApplePlatform,
@@ -202,6 +211,36 @@ export function useTerminal() {
   let reconnectAttempts = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // The keyboard mode the program in the session asked for (issue #136). It is
+  // what lets Shift+Enter differ from Enter, and only for programs that opted
+  // in; see utils/extendedKeys.ts.
+  const keyboard = newKeyboardProtocol();
+
+  // registerKeyboardProtocol makes the terminal track — and answer — the
+  // sequences a program uses to ask for extended keys. xterm.js ignores all of
+  // them, so without this Shift+Enter could never be told apart. Every handler
+  // returns true: the sequence is ours and there is nothing for xterm.js to do
+  // with it. The backend replays the state on attach (modes.go), so a reload
+  // does not drop a program back to plain Enter.
+  function registerKeyboardProtocol(t: Terminal) {
+    const num = (v: number | number[] | undefined, def: number) =>
+      typeof v === "number" && v >= 0 ? v : def;
+    const csi = (prefix: string, final: string, fn: (p: (number | number[])[]) => void) =>
+      t.parser.registerCsiHandler({ prefix, final }, (p) => (fn(p), true));
+    csi(">", "u", (p) => kittyPush(keyboard, num(p[0], 0)));
+    csi("<", "u", (p) => kittyPop(keyboard, num(p[0], 1)));
+    csi("=", "u", (p) => kittySet(keyboard, num(p[0], 0), num(p[1], 1)));
+    // The query is how a program finds out whether to push at all: it sends
+    // this next to a DA1 request and reads our answer. Unanswered, it would
+    // assume no support and never ask.
+    csi("?", "u", () => send(`\x1b[?${kittyFlags(keyboard)}u`));
+    // modifyOtherKeys: CSI > 4 ; level m. Resource 4 only; others are ignored.
+    // No level resets it.
+    csi(">", "m", (p) => {
+      if (num(p[0], -1) === 4) keyboard.modifyOther = Math.min(num(p[1], 0), 2);
+    });
+  }
+
   // OSC 52 (tmux/vim yanks on the remote end) -> the browser clipboard.
   //
   // Write-only on purpose: a read query (`ESC ] 52 ; c ; ?`) would let any
@@ -358,6 +397,7 @@ export function useTerminal() {
     el.addEventListener("mousedown", onSelectionMouseDown, true);
     document.addEventListener("mouseup", onSelectionMouseUp);
 
+    registerKeyboardProtocol(t);
     term.value = t;
   }
 
@@ -397,6 +437,15 @@ export function useTerminal() {
       return false;
     }
     if (shouldFlushIme(e, imeActive)) flushIme();
+    // Shift+Enter, for programs that asked for it to be distinguishable. Not
+    // handed to xterm.js, which would also send \r; cancelled so the keydown
+    // does not go on to type into its helper textarea.
+    const enter = encodeShiftEnter(e, keyboard);
+    if (enter !== null) {
+      e.preventDefault();
+      send(enter);
+      return false;
+    }
     if (isCopyShortcut(e, applePlatform)) {
       // Swallowed whether or not anything was copied: Ctrl+Shift+C must never
       // reach the shell as ^C. preventDefault only when we did copy, so an
@@ -1036,6 +1085,7 @@ export function useTerminal() {
       case "attached":
         // Clear before the ring-buffer replay so it renders from a clean slate.
         term.value?.reset();
+        resetKeyboardProtocol(keyboard);
         // A second attach on a live connection is a restart: the session ended,
         // someone — not necessarily this browser — started it again, and the
         // server moved us to the new shell. Saying so here is what takes the

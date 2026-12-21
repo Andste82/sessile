@@ -600,7 +600,10 @@ the same bytes it broadcasts and beside `titleScanner`, and keeps a handful of
 values: the alternate screen (47/1047/1049, the spelling the program used), the
 mouse tracking mode (1000/1002/1003) and its encoding (1005/1006/1015/1016),
 bracketed paste (2004), focus reporting (1004), application cursor keys
-(DECCKM) and keypad (DECKPAM/DECKPNM), and the two that are on in a reset
+(DECCKM) and keypad (DECKPAM/DECKPNM), the extended-keyboard mode a program
+asked for (kitty flag stack `CSI > f u` / `CSI < n u` / `CSI = f ; m u`, and
+modifyOtherKeys `CSI > 4 ; n m` — what lets the browser send Shift+Enter as
+`CSI 13 ; 2 u`, issue #136), and the two that are on in a reset
 terminal — the cursor (25) and autowrap (7). `attach` renders them as the
 sequences that put a fresh terminal into that state and writes them **ahead of**
 the replay, so anything the replay still carries is applied afterwards and wins:
