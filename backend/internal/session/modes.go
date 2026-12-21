@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 )
 
@@ -59,7 +60,21 @@ type termModes struct {
 	// switched off. A TUI hides the cursor for as long as it draws its own.
 	cursorHidden bool // 25
 	wrapOff      bool // 7 (DECAWM)
+
+	// The keyboard protocol a program switched on, which is what makes
+	// Shift+Enter distinguishable from Enter (issue #136). kittyFlags is the top
+	// of the kitty keyboard protocol's flag stack (`CSI > flags u`, popped by
+	// `CSI < n u`) and modifyOther the xterm modifyOtherKeys level
+	// (`CSI > 4 ; level m`). The browser sends the extended encoding only while
+	// one of them is on, so losing it on a reload would silently turn
+	// Shift+Enter back into Enter inside a program that had asked for more.
+	kittyFlags  uint8
+	modifyOther uint8
 }
+
+// kittyStackMax bounds the kitty flag stack. The protocol allows a terminal to
+// cap it; a program that pushes without ever popping loses its oldest entry.
+const kittyStackMax = 16
 
 // modeScanner tracks those modes across a session's live output. One per read
 // loop and touched from nowhere else, exactly like titleScanner (§4.8) and for
@@ -71,6 +86,11 @@ type modeScanner struct {
 	params  []byte // CSI parameter/intermediate run
 	tooLong bool
 	modes   termModes
+
+	// kitty is the flag stack behind modes.kittyFlags. Kept here rather than in
+	// termModes because a slice would make that struct incomparable, and
+	// `modes != before` is how scan reports a change.
+	kitty []uint8
 }
 
 // scan feeds one chunk of PTY output and reports the mode state after it,
@@ -132,6 +152,8 @@ func (m *modeScanner) scan(data []byte) (termModes, bool) {
 					for _, ps := range splitParams(m.params[1:]) {
 						m.apply(ps, b == 'h')
 					}
+				} else if !m.tooLong && len(m.params) > 0 && (b == 'u' || b == 'm') {
+					m.keyboard(b)
 				}
 				m.st = vtGround
 			case b >= 0x20 && b <= 0x3f: // parameter or intermediate byte
@@ -224,6 +246,61 @@ func (m *modeScanner) apply(ps string, set bool) {
 	// not implement, and re-issuing it would be guessing at a default.
 }
 
+// keyboard records the keyboard-protocol sequences: the kitty flag stack
+// (`CSI > f u` push, `CSI < n u` pop, `CSI = f ; m u` set) and xterm's
+// modifyOtherKeys (`CSI > 4 ; level m`). Only a sequence with a prefix byte
+// is one of these; a bare `CSI u` is restore-cursor and `CSI m` is SGR.
+func (m *modeScanner) keyboard(final byte) {
+	prefix, ps := m.params[0], splitParams(m.params[1:])
+	num := func(i, def int) int {
+		if i >= len(ps) || ps[i] == "" {
+			return def
+		}
+		n := 0
+		for _, c := range []byte(ps[i]) {
+			if c < '0' || c > '9' || n > 1<<16 {
+				return def
+			}
+			n = n*10 + int(c-'0')
+		}
+		return n
+	}
+	switch {
+	case final == 'm' && prefix == '>':
+		// Only resource 4, modifyOtherKeys. Without a value it resets to 0.
+		if num(0, -1) == 4 {
+			m.modes.modifyOther = uint8(min(num(1, 0), 2))
+		}
+	case final == 'u' && prefix == '>':
+		if len(m.kitty) == kittyStackMax {
+			m.kitty = m.kitty[1:]
+		}
+		m.kitty = append(m.kitty, uint8(num(0, 0)))
+	case final == 'u' && prefix == '<':
+		n := min(num(0, 1), len(m.kitty))
+		m.kitty = m.kitty[:len(m.kitty)-n]
+	case final == 'u' && prefix == '=':
+		if len(m.kitty) == 0 {
+			m.kitty = append(m.kitty, 0)
+		}
+		top, f := &m.kitty[len(m.kitty)-1], uint8(num(0, 0))
+		switch num(1, 1) {
+		case 1:
+			*top = f
+		case 2:
+			*top |= f
+		case 3:
+			*top &^= f
+		}
+	default:
+		return
+	}
+	m.modes.kittyFlags = 0
+	if len(m.kitty) > 0 {
+		m.modes.kittyFlags = m.kitty[len(m.kitty)-1]
+	}
+}
+
 // preamble renders the modes as the sequences that put a freshly built terminal
 // into this state. It is written ahead of the replay on attach; anything the
 // replay still contains is applied after it and wins, so a snapshot that did
@@ -266,6 +343,14 @@ func (t termModes) preamble() []byte {
 	}
 	if t.wrapOff {
 		reset("7")
+	}
+	if t.kittyFlags != 0 {
+		// A push, so the client's stack has the one entry the program's own pop
+		// will remove when it exits.
+		b.WriteString("\x1b[>" + strconv.Itoa(int(t.kittyFlags)) + "u")
+	}
+	if t.modifyOther != 0 {
+		b.WriteString("\x1b[>4;" + strconv.Itoa(int(t.modifyOther)) + "m")
 	}
 	if b.Len() == 0 {
 		return nil
