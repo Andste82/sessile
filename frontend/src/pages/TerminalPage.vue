@@ -8,6 +8,7 @@ import HostKeyTrustDialog from '@/components/HostKeyTrustDialog.vue'
 import FileBrowserPanel from '@/components/FileBrowserPanel.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import { hasFinePointer } from '@/utils/device'
 import { ApiRequestError, api, isAlreadyRunning } from '@/api/client'
 import type { HostKeyErrorDetails, Session } from '@/api/types'
 import type { ConnStatus } from '@/composables/useTerminal'
@@ -20,6 +21,16 @@ const id = computed(() => String(route.params.id))
 const session = ref<Session | null>(null)
 const conn = ref<ConnStatus>('connecting')
 const loadError = ref<string | null>(null)
+const terminalView = ref<InstanceType<typeof TerminalView> | null>(null)
+
+// Closing the files panel unmounts the element that held focus (the close
+// button, after a click), so focus is lost rather than returned. Hand it back
+// to the terminal like a tab switch does (issue #137) — same pointer gate as
+// TerminalView's mount focus: on touch it would pop up the virtual keyboard.
+function closeFilesPanel() {
+  filesPanelOpen.value = false
+  if (hasFinePointer(window)) terminalView.value?.focus()
+}
 
 const restarting = ref(false)
 const restartError = ref<string | null>(null)
@@ -154,6 +165,7 @@ watch(
         <p v-if="loadError" class="p-6 text-sm text-rose-400">{{ loadError }}</p>
         <TerminalView
           v-else
+          ref="terminalView"
           :key="`${id}:${reloadNonce}`"
           :session-id="id"
           class="h-full p-2"
@@ -203,7 +215,7 @@ watch(
         </div>
       </div>
 
-      <FileBrowserPanel v-if="filesPanelOpen" :session-id="id" @close="filesPanelOpen = false" />
+      <FileBrowserPanel v-if="filesPanelOpen" :session-id="id" @close="closeFilesPanel" />
     </div>
 
     <HostKeyTrustDialog

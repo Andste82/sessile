@@ -38,6 +38,10 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => dispose());
+
+// TerminalPage hands focus back after closing the Files & Processes panel
+// (issue #137), which is a sibling and so never remounts this component.
+defineExpose({ focus });
 </script>
 
 <template>
