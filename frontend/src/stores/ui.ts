@@ -218,9 +218,29 @@ export const useUiStore = defineStore('ui', () => {
     updateKeyboardOpen()
   }
 
+  // The part of the screen the user can actually see. On iOS Safari the layout
+  // viewport stays full height while the keyboard is up (interactive-widget is
+  // not honored there), so `h-dvh` keeps the terminal's bottom rows behind the
+  // keyboard and the key bar. The app shell is sized from this box instead, so
+  // the terminal shrinks to the visible area and its ResizeObserver refits the
+  // PTY. offsetTop is how far iOS has panned the visual viewport within the
+  // layout viewport. Without visualViewport, the box is the full window.
+  const viewportBox = ref({ top: 0, height: 0 })
+
+  function updateViewportBox() {
+    const vv = window.visualViewport
+    viewportBox.value = vv
+      ? { top: vv.offsetTop, height: vv.height }
+      : { top: 0, height: window.innerHeight }
+  }
+
   if (typeof window !== 'undefined') {
+    updateViewportBox()
+    window.visualViewport?.addEventListener('resize', updateViewportBox)
+    window.visualViewport?.addEventListener('scroll', updateViewportBox)
     window.visualViewport?.addEventListener('resize', updateKeyboardOpen)
     window.addEventListener('resize', updateKeyboardOpen)
+    window.addEventListener('resize', updateViewportBox)
     window.addEventListener('orientationchange', resetKeyboardBaseline)
   }
 
@@ -352,6 +372,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     keyboardOpen,
+    viewportBox,
     terminalFontSize,
     setTerminalFontSize,
     copyOnSelect,

@@ -539,3 +539,34 @@ describe('keyboardOpen', () => {
     expect(store.keyboardOpen).toBe(false)
   })
 })
+
+// The app shell is sized from viewportBox on phones, so it has to follow the
+// visual viewport through a keyboard opening and through iOS panning the page.
+describe('viewportBox', () => {
+  it('follows the visual viewport on resize and scroll', () => {
+    const handlers: Record<string, (() => void)[]> = {}
+    const vv = {
+      offsetTop: 0,
+      height: 851,
+      addEventListener: (type: string, fn: () => void) => {
+        ;(handlers[type] ??= []).push(fn)
+      },
+    }
+    ;(globalThis as { window?: unknown }).window = {
+      innerHeight: 851,
+      innerWidth: 393,
+      visualViewport: vv,
+      addEventListener: () => {},
+    }
+    const ui = useUiStore()
+    expect(ui.viewportBox).toEqual({ top: 0, height: 851 })
+
+    vv.height = 531
+    handlers.resize?.forEach((fn) => fn())
+    expect(ui.viewportBox).toEqual({ top: 0, height: 531 })
+
+    vv.offsetTop = 40
+    handlers.scroll?.forEach((fn) => fn())
+    expect(ui.viewportBox).toEqual({ top: 40, height: 531 })
+  })
+})
