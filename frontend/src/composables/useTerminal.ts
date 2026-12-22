@@ -11,6 +11,14 @@ import { loadSymbolFont, symbolFontFamilies } from "@/utils/fonts";
 import { planReconnect, type ConnStatus } from "@/utils/reconnect";
 import { encodeResize, parseControl, sessionWsURL } from "@/api/wsProtocol";
 import {
+  HOLD_MS,
+  HOLD_SLOP_PX,
+  cellAt,
+  edgeScrollSpeed,
+  selectionSpan,
+  type Cell,
+} from "@/utils/touchSelect";
+import {
   encodeShiftEnter,
   kittyFlags,
   kittyPop,
@@ -165,6 +173,16 @@ export function useTerminal() {
   let velocity = 0; // px/ms, smoothed — drives the flick momentum
   let lastMoveAt = 0;
   let momentumFrame: number | null = null;
+
+  // Touch selection (issue #133). A finger that rests for HOLD_MS selects
+  // instead of scrolling; the anchor is a buffer row, so edge scrolling can
+  // carry the view away from it and the selection still grows from there.
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let holdX = 0;
+  let holdY = 0;
+  let touchSelecting = false;
+  let selAnchor: Cell = { col: 0, row: 0 };
+  let edgeFrame: number | null = null;
 
   // Momentum tuning: decay per 60fps frame, and the speed below which a flick
   // is considered finished.
@@ -358,6 +376,7 @@ export function useTerminal() {
     el.addEventListener("pointermove", onPointerMove);
     el.addEventListener("pointerup", onPointerUp);
     el.addEventListener("pointercancel", onPointerCancel);
+    el.addEventListener("contextmenu", onContextMenu, true);
 
     // The other half of "one scroller at a time" (issue #64). Blocking xterm's
     // touch handling is not enough on its own: xterm also writes
@@ -946,6 +965,99 @@ export function useTerminal() {
   // setPointerCapture takes that decision away from the DOM: every later event
   // for this pointer is delivered to the host element, whatever becomes of what
   // was underneath it.
+  // screenRect is the box the cells are laid out in. The host element would
+  // include the padding around them, and the cell maths needs exactly the grid.
+  function screenRect(): DOMRect | null {
+    return (
+      term.value?.element?.querySelector(".xterm-screen")?.getBoundingClientRect() ?? null
+    );
+  }
+
+  // touchCell is the buffer cell under the finger's latest position.
+  function touchCell(): Cell | null {
+    const t = term.value;
+    const r = screenRect();
+    if (!t || !r) return null;
+    const c = cellAt(touchLastX, touchLastY, r, t.cols, t.rows);
+    return { col: c.col, row: c.row + t.buffer.active.viewportY };
+  }
+
+  function updateTouchSelection() {
+    const t = term.value;
+    const head = touchCell();
+    if (!t || !head) return;
+    const span = selectionSpan(selAnchor, head, t.cols);
+    t.select(span.col, span.row, span.length);
+  }
+
+  function clearHold() {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  }
+
+  // beginTouchSelect runs when the finger has rested long enough. The browser
+  // may be about to show its own long-press menu at the same moment (see
+  // onContextMenu), so everything the scroll gesture holds is let go of first.
+  function beginTouchSelect() {
+    holdTimer = null;
+    const anchor = touching ? touchCell() : null;
+    if (!anchor) return;
+    stopMomentum();
+    touchSelecting = true;
+    selAnchor = anchor;
+    updateTouchSelection();
+    edgeScroll(performance.now(), 0);
+  }
+
+  // edgeScroll is the loop that runs for as long as a selection is held: a
+  // finger in the band at the top or bottom scrolls the backlog and the head of
+  // the selection follows the finger across what scrolls past. Scrollback only:
+  // a program that owns the screen (alternate buffer) has nothing to scroll.
+  function edgeScroll(now: number, carry: number) {
+    edgeFrame = null;
+    if (!touchSelecting) return;
+    const t = term.value;
+    const r = screenRect();
+    let rest = carry;
+    if (t && r) {
+      const dt = Math.min(now - (lastEdgeAt || now), 50);
+      const speed = edgeScrollSpeed(touchLastY, r);
+      if (speed !== 0) {
+        rest += (speed * dt) / 1000;
+        const whole = Math.trunc(rest);
+        rest -= whole;
+        if (whole !== 0) t.scrollLines(whole);
+        updateTouchSelection();
+      } else {
+        rest = 0;
+      }
+    }
+    lastEdgeAt = now;
+    edgeFrame = requestAnimationFrame((n) => edgeScroll(n, rest));
+  }
+  let lastEdgeAt = 0;
+
+  function endTouchSelect(copy: boolean) {
+    clearHold();
+    if (edgeFrame !== null) {
+      cancelAnimationFrame(edgeFrame);
+      edgeFrame = null;
+    }
+    lastEdgeAt = 0;
+    if (!touchSelecting) return;
+    touchSelecting = false;
+    // The release is the user gesture iOS wants for a clipboard write.
+    if (copy && ui.copyOnSelect) copySelection();
+  }
+
+  // A long press raises `contextmenu` on touch devices, which would put the
+  // browser's menu on top of the selection being made.
+  function onContextMenu(e: Event) {
+    if (touching || touchSelecting) e.preventDefault();
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (e.pointerType === "mouse") return; // desktop selection stays xterm's
     stopMomentum();
@@ -965,11 +1077,27 @@ export function useTerminal() {
     velocity = 0;
     lastMoveAt = e.timeStamp;
     touching = true;
+    holdX = e.clientX;
+    holdY = e.clientY;
+    clearHold();
+    holdTimer = setTimeout(beginTouchSelect, HOLD_MS);
   }
 
   function onPointerMove(e: PointerEvent) {
     if (e.pointerType === "mouse" || e.pointerId !== pointerId) return;
     if (!touching) return;
+    if (touchSelecting) {
+      touchLastX = e.clientX;
+      touchLastY = e.clientY;
+      updateTouchSelection();
+      return;
+    }
+    if (
+      holdTimer !== null &&
+      Math.hypot(e.clientX - holdX, e.clientY - holdY) > HOLD_SLOP_PX
+    ) {
+      clearHold();
+    }
     const dy = touchLastY - e.clientY;
     touchLastY = e.clientY;
     touchLastX = e.clientX;
@@ -987,6 +1115,11 @@ export function useTerminal() {
     pointerId = null;
     if (!touching) return;
     touching = false;
+    if (touchSelecting) {
+      endTouchSelect(true);
+      return;
+    }
+    clearHold();
     if (e.timeStamp - lastMoveAt > flickMaxIdleMs) velocity = 0;
     startMomentum();
   }
@@ -996,6 +1129,7 @@ export function useTerminal() {
     if (e.pointerId !== pointerId) return;
     pointerId = null;
     touching = false;
+    endTouchSelect(false);
     stopMomentum();
   }
 
@@ -1109,6 +1243,7 @@ export function useTerminal() {
       reconnectTimer = null;
     }
     stopMomentum();
+    endTouchSelect(false);
     clearImeSettle();
     if (pasteFallbackTimer) {
       clearTimeout(pasteFallbackTimer);
@@ -1124,6 +1259,7 @@ export function useTerminal() {
       hostEl.removeEventListener("pointermove", onPointerMove);
       hostEl.removeEventListener("pointerup", onPointerUp);
       hostEl.removeEventListener("pointercancel", onPointerCancel);
+      hostEl.removeEventListener("contextmenu", onContextMenu, true);
       hostEl.removeEventListener("scroll", onViewportScroll, true);
       hostEl.removeEventListener("compositionstart", onCompositionStart, true);
       hostEl.removeEventListener("compositionend", onCompositionEnd, true);
