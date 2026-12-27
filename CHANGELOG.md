@@ -12,27 +12,42 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
-**Upgrade / Breaking:** the `-ubuntu` image is now based on Ubuntu 26.04
-(was 24.04), so the shells and libraries inside it are newer. Anything you
-installed or compiled against 24.04 may need rebuilding. Building from source
-now needs Go 1.27.5 or newer.
+## 0.9.0 — 2026-12-27
+
+### Upgrade / Breaking
+
+- The `-ubuntu` image is now based on Ubuntu 26.04 (was 24.04), so the shells
+  and libraries inside it are newer. Anything you installed or compiled against
+  24.04 may need rebuilding.
+- Reload browser tabs that were open during the update. An old tab cannot load
+  pages it has not visited yet, and does not follow the shared terminal size.
+- Building from source now needs Go 1.27.5 or newer.
+
+### Changes
 
 - Security updates: `golang.org/x/crypto` and `golang.org/x/net` (denial of
   service in SSH and HTTP/2), and the frontend dependencies and build tools
   flagged by `npm audit`.
-- Fixed: programs could not write to the clipboard with OSC 52. Over plain
-  HTTP this works only shortly after a key press or tap, as browsers require.
-  Reloading a session does not repeat old clipboard writes.
+- On phones, press and hold selects text, and holding near the top or bottom
+  edge scrolls while selecting (issue #133).
 - The key bar on phones has a paste button, since a long press now selects text
   instead of opening the browser's paste menu.
-- Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
-  for now, because 6.0 changes how scrolling behaves.
+- Shift+Enter is sent as its own key to programs that ask for it (issue #136).
 - Fixed: with windows of different sizes on one session, the larger one showed
   garbled output, for example when stepping through the shell history. All
   windows now use the size of the smallest.
-- Fixed: on phones, a gap could stay between the key bar and the keyboard.
 - Fixed: after a reconnect or reload, full-screen programs could be missing
   parts of their screen until the window was resized.
+- Fixed: programs could not write to the clipboard with OSC 52. Over plain
+  HTTP this works only shortly after a key press or tap, as browsers require.
+  Reloading a session does not repeat old clipboard writes.
+- Fixed: on phones, the on-screen keyboard could cover the bottom of the
+  terminal (iOS Safari, issue #134), and a gap could stay between the key bar
+  and the keyboard.
+- Fixed: closing the Files & Processes panel did not return focus to the
+  terminal (issue #137).
+- Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
+  for now, because 6.0 changes how scrolling behaves.
 
 ## 0.8.0 — 2026-11-13
 
