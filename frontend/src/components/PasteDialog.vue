@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/vue'
+import { useUiStore } from '@/stores/ui'
+import { terminalFontFamily } from '@/utils/fonts'
 
 // The way to paste where the page may not read the clipboard itself (plain
 // http, or a refused permission): the user pastes into an ordinary text field
@@ -11,6 +13,8 @@ const emit = defineEmits<{
   (e: 'send', text: string): void
 }>()
 
+// The text is shown as the terminal will show it.
+const ui = useUiStore()
 const text = ref('')
 watch(
   () => props.open,
@@ -36,7 +40,8 @@ watch(
           autocorrect="off"
           spellcheck="false"
           placeholder="Press and hold here, then choose Paste"
-          class="mt-3 w-full rounded-md border border-slate-600 bg-slate-900 p-2 font-mono text-base text-slate-100"
+          class="mt-3 w-full rounded-md border border-slate-600 bg-slate-900 p-2 text-slate-100"
+          :style="{ fontFamily: terminalFontFamily, fontSize: `${ui.terminalFontSize}px` }"
         />
         <div class="mt-3 flex justify-end gap-3">
           <button
