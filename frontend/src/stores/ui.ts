@@ -218,30 +218,59 @@ export const useUiStore = defineStore('ui', () => {
     updateKeyboardOpen()
   }
 
-  // The part of the screen the user can actually see. On iOS Safari the layout
-  // viewport stays full height while the keyboard is up (interactive-widget is
-  // not honored there), so `h-dvh` keeps the terminal's bottom rows behind the
-  // keyboard and the key bar. The app shell is sized from this box instead, so
-  // the terminal shrinks to the visible area and its ResizeObserver refits the
-  // PTY. offsetTop is how far iOS has panned the visual viewport within the
-  // layout viewport. Without visualViewport, the box is the full window.
-  const viewportBox = ref({ top: 0, height: 0 })
+  // The part of the screen the user can actually see, for the one case the
+  // browser cannot size the page to it by itself: iOS Safari keeps the layout
+  // viewport at full height while the keyboard is up (interactive-widget is not
+  // honored there), so `h-dvh` leaves the terminal's bottom rows and the key bar
+  // behind the keyboard. offsetTop is how far iOS has panned the visual viewport
+  // within the layout viewport.
+  //
+  // null everywhere else, and the shell is then sized by CSS. Where the layout
+  // viewport does follow the keyboard (Android), a height held here can only go
+  // stale: a keyboard that grows a clipboard strip and drops it again does not
+  // reliably report the second change, leaving a gap under the key bar.
+  const viewportBox = ref<{ top: number; height: number } | null>(null)
+  // Below this the two viewports differ by rounding, not by a keyboard.
+  const clippedThreshold = 4
+  const viewportSettleMs = 300
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
 
   function updateViewportBox() {
     const vv = window.visualViewport
-    viewportBox.value = vv
-      ? { top: vv.offsetTop, height: vv.height }
-      : { top: 0, height: window.innerHeight }
+    const clipped =
+      !!vv && (vv.offsetTop > 0 || window.innerHeight - vv.height > clippedThreshold)
+    viewportBox.value = clipped ? { top: vv.offsetTop, height: vv.height } : null
+  }
+
+  // Looks once more after things have come to rest: an event can arrive with the
+  // metrics from before the change, or a change can bring no event at all.
+  function settleViewport() {
+    if (settleTimer !== null) clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      updateViewportBox()
+      updateKeyboardOpen()
+    }, viewportSettleMs)
+  }
+
+  function onViewportChange() {
+    updateViewportBox()
+    settleViewport()
   }
 
   if (typeof window !== 'undefined') {
     updateViewportBox()
-    window.visualViewport?.addEventListener('resize', updateViewportBox)
-    window.visualViewport?.addEventListener('scroll', updateViewportBox)
+    window.visualViewport?.addEventListener('resize', onViewportChange)
+    window.visualViewport?.addEventListener('scroll', onViewportChange)
     window.visualViewport?.addEventListener('resize', updateKeyboardOpen)
     window.addEventListener('resize', updateKeyboardOpen)
-    window.addEventListener('resize', updateViewportBox)
+    window.addEventListener('resize', onViewportChange)
     window.addEventListener('orientationchange', resetKeyboardBaseline)
+    // The moments the keyboard may have changed without saying so. Capture,
+    // because the terminal stops some of these on their way up.
+    for (const type of ['touchend', 'focusin', 'focusout', 'keyup']) {
+      window.addEventListener(type, settleViewport, { capture: true, passive: true })
+    }
   }
 
   const terminalFontSize = ref(readFontSize())
