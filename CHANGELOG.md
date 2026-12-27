@@ -12,6 +12,13 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
+**Upgrade / Breaking:** none for the Docker images. Building from source now
+needs Go 1.26.12 or newer.
+
+- Security updates: Go 1.26, `golang.org/x/crypto` and `golang.org/x/net`
+  (denial of service in SSH and HTTP/2), and the frontend dependencies and
+  build tools flagged by `npm audit`.
+
 ## 0.8.0 — 2026-11-13
 
 - Sessions can carry environment variables, set per session in the new

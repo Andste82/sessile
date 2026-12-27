@@ -11,7 +11,7 @@ const route = reactive<{
   meta: Record<string, unknown>
 }>({ name: 'dashboard', params: {}, meta: { title: 'Dashboard' } })
 
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('vue-router', () => ({ useRoute: () => route }));
 
 // The test environment has no DOM; the composable only ever writes one field.
 ;(globalThis as { document?: unknown }).document = { title: '' }

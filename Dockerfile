@@ -18,7 +18,7 @@ RUN npm run build
 # Same reasoning as stage 1, and Go needs no emulation to cross-compile: the
 # build runs native and GOOS/GOARCH come from the target. CGO is already off,
 # so this is a plain cross-compile with no toolchain to install.
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend
 # Placeholder: a bare `docker build .` must not claim to be a released version.
 # The release workflow passes the real value from the git tag.
 ARG VERSION=dev
