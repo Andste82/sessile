@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   backend:
-    name: Backend (vet + test)
+    name: Backend (vet + test + vulncheck)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +41,13 @@ jobs:
       - name: go test
         working-directory: backend
         run: go test ./...
+
+      # Fails only for vulnerabilities this code actually reaches. The database
+      # is live, so this can turn red on a PR that changed nothing related: the
+      # fix is then a dependency or Go update. Renovate bumps the version here.
+      - name: govulncheck
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   frontend:
     name: Frontend (build + test)
