@@ -159,7 +159,7 @@ sessions run entirely on the remote host and are unaffected either way):
 | Tag | Base | Size | libc | Coreutils |
 |---|---|---|---|---|
 | `:<version>`, `:latest` | Alpine | ~34 MB | musl | BusyBox |
-| `:<version>-ubuntu`, `:latest-ubuntu` | Ubuntu 24.04 | ~112 MB | glibc | GNU |
+| `:<version>-ubuntu`, `:latest-ubuntu` | Ubuntu 26.04 | ~150 MB | glibc | GNU |
 
 ```bash
 docker pull ghcr.io/andste82/sessile:latest-ubuntu

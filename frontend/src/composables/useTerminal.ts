@@ -329,7 +329,7 @@ export function useTerminal() {
     fit = new FitAddon();
     t.loadAddon(fit);
     t.loadAddon(new WebLinksAddon());
-    t.loadAddon(new ClipboardAddon(clipboardProvider));
+    t.loadAddon(new ClipboardAddon(undefined, clipboardProvider));
     // Wide-character widths (issue #27) — see utils/unicode.ts for why the
     // built-in table is not the one we want.
     applyUnicodeVersion(t);

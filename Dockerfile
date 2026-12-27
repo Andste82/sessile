@@ -6,7 +6,7 @@
 # emulation — and plenty to lose. Emulated, `npm ci` spawns node workers whose
 # JIT output QEMU can kill with SIGILL; npm never reaps the corpse and the build
 # hangs until the job times out. Build native, copy the result into the target.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 WORKDIR /app/frontend
 # Install deps first for better layer caching.
 COPY frontend/package.json frontend/package-lock.json ./
@@ -18,7 +18,7 @@ RUN npm run build
 # Same reasoning as stage 1, and Go needs no emulation to cross-compile: the
 # build runs native and GOOS/GOARCH come from the target. CGO is already off,
 # so this is a plain cross-compile with no toolchain to install.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
 # Placeholder: a bare `docker build .` must not claim to be a released version.
 # The release workflow passes the real value from the git tag.
 ARG VERSION=dev
@@ -40,7 +40,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 # (CGO_ENABLED=0) and does not care, but the *shells* run user programs:
 #
 #   alpine  — ~8 MB base, musl libc, BusyBox coreutils. The default.
-#   ubuntu  — ~78 MB base, glibc, GNU coreutils. Pick this when sessions run
+#   ubuntu  — ~100 MB base, glibc, GNU coreutils. Pick this when sessions run
 #             precompiled binaries or toolchains that assume glibc, which is a
 #             common way to lose an afternoon on musl.
 #
@@ -48,7 +48,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 # alpine is last, so a bare `docker build .` still produces the default image.
 
 # --- Stage 3a: ubuntu runtime ----------------------------------------------
-FROM ubuntu:24.04 AS runtime-ubuntu
+FROM ubuntu:26.04 AS runtime-ubuntu
 # wget is not in the base image and the healthcheck needs it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

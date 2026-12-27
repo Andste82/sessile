@@ -12,12 +12,17 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
-**Upgrade / Breaking:** none for the Docker images. Building from source now
-needs Go 1.26.12 or newer.
+**Upgrade / Breaking:** the `-ubuntu` image is now based on Ubuntu 26.04
+(was 24.04), so the shells and libraries inside it are newer. Anything you
+installed or compiled against 24.04 may need rebuilding. Building from source
+now needs Go 1.27.5 or newer.
 
-- Security updates: Go 1.26, `golang.org/x/crypto` and `golang.org/x/net`
-  (denial of service in SSH and HTTP/2), and the frontend dependencies and
-  build tools flagged by `npm audit`.
+- Security updates: `golang.org/x/crypto` and `golang.org/x/net` (denial of
+  service in SSH and HTTP/2), and the frontend dependencies and build tools
+  flagged by `npm audit`.
+- Fixed: programs could not write to the clipboard with OSC 52.
+- Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
+  for now, because 6.0 changes how scrolling behaves.
 
 ## 0.8.0 — 2026-11-13
 

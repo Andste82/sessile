@@ -14,7 +14,7 @@ How to work on sessile. For running it, see the [README](../../README.md).
   an in-memory store with a sliding TTL, delivered via an `HttpOnly` cookie
   — not JWT, no session persistence.
 
-Go 1.26+ is required.
+Go 1.27+ is required.
 
 ## Quick start (development)
 
