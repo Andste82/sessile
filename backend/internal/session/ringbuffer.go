@@ -12,6 +12,9 @@ type RingBuffer struct {
 	mu  sync.Mutex
 	buf []byte
 	max int
+	// truncated: something has been dropped, so a snapshot no longer starts
+	// where the output did.
+	truncated bool
 }
 
 // NewRingBuffer returns a buffer retaining at most max bytes. max must be > 0.
@@ -31,6 +34,7 @@ func (r *RingBuffer) Write(p []byte) (int, error) {
 
 	// If the incoming chunk alone exceeds capacity, keep only its tail.
 	if len(p) >= r.max {
+		r.truncated = r.truncated || len(p) > r.max || len(r.buf) > 0
 		r.buf = append(r.buf[:0], p[len(p)-r.max:]...)
 		return len(p), nil
 	}
@@ -38,6 +42,7 @@ func (r *RingBuffer) Write(p []byte) (int, error) {
 	// Drop just enough of the oldest bytes to make room for p.
 	if len(r.buf)+len(p) > r.max {
 		drop := len(r.buf) + len(p) - r.max
+		r.truncated = true
 		r.buf = append(r.buf[:0], r.buf[drop:]...)
 	}
 	r.buf = append(r.buf, p...)
@@ -51,6 +56,13 @@ func (r *RingBuffer) Snapshot() []byte {
 	out := make([]byte, len(r.buf))
 	copy(out, r.buf)
 	return out
+}
+
+// Truncated reports whether output has ever been dropped to make room.
+func (r *RingBuffer) Truncated() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.truncated
 }
 
 // Len returns the number of bytes currently retained.

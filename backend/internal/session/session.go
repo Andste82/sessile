@@ -110,6 +110,9 @@ type Session struct {
 type clientGeom struct {
 	rows, cols uint16
 	known      bool
+	// redraw: this client was replayed only the tail of the output, and has
+	// not yet had the program draw its screen afresh.
+	redraw bool
 }
 
 // Info is a snapshot of a session's public fields, safe to hand to the API and
@@ -220,7 +223,7 @@ func (s *Session) attach(c Client) {
 	}
 	// No geometry yet: the client sends its own the moment its socket opens,
 	// and until then it must not drag the session down to a size nobody has.
-	s.clients[c] = clientGeom{}
+	s.clients[c] = clientGeom{redraw: s.buffer.Truncated()}
 }
 
 // detach removes c from the client set and gives the size it was holding down
@@ -244,9 +247,50 @@ func (s *Session) resize(c Client, rows, cols uint16) error {
 		s.mu.Unlock()
 		return nil
 	}
+	redraw := s.clients[c].redraw
 	s.clients[c] = clientGeom{rows: rows, cols: cols, known: true}
+	oldRows, oldCols := s.Rows, s.Cols
 	s.mu.Unlock()
-	return s.applySize(c)
+	if err := s.applySize(c); err != nil {
+		return err
+	}
+	if redraw {
+		s.mu.Lock()
+		unchanged := s.Rows == oldRows && s.Cols == oldCols
+		s.mu.Unlock()
+		// A changed size has already raised SIGWINCH.
+		if unchanged {
+			go s.forceRedraw()
+		}
+	}
+	return nil
+}
+
+// redrawPause is how long the PTY stays one row short. A program that handles
+// SIGWINCH only after the size is back would see no change and draw nothing.
+const redrawPause = 100 * time.Millisecond
+
+// forceRedraw makes a full-screen program draw everything again, by taking one
+// row away and giving it back. Without it, whatever such a program drew before
+// the start of a truncated replay and never drew again stays missing: we keep
+// bytes, not a screen (§14.2). The clients are not told, so their terminals
+// keep their size and show no more than the repaint.
+func (s *Session) forceRedraw() {
+	s.sizeMu.Lock()
+	defer s.sizeMu.Unlock()
+
+	s.mu.Lock()
+	rows, cols, running := s.Rows, s.Cols, s.Status == StatusRunning
+	s.mu.Unlock()
+	if !running || rows < 2 {
+		return
+	}
+	// Errors mean the shell has just gone, which needs no redraw.
+	if err := s.backend.Resize(rows-1, cols); err != nil {
+		return
+	}
+	time.Sleep(redrawPause)
+	_ = s.backend.Resize(rows, cols)
 }
 
 // smallestLocked returns the largest size every attached client can display —
