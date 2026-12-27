@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  scrollTargetFor,
+  scrollTargetFor, wheelPixels,
   type BufferType,
   type MouseTracking,
   type ScrollTarget,
@@ -43,4 +43,12 @@ describe('scrollTargetFor', () => {
       expect(scrollTargetFor(buffer, mouse)).toBe(want)
     })
   }
+})
+
+describe('wheelPixels', () => {
+  it('takes pixels as they are and scales lines and pages', () => {
+    expect(wheelPixels({ deltaY: -100, deltaMode: 0 }, 17, 30)).toBe(-100)
+    expect(wheelPixels({ deltaY: 3, deltaMode: 1 }, 17, 30)).toBe(51)
+    expect(wheelPixels({ deltaY: -1, deltaMode: 2 }, 17, 30)).toBe(-510)
+  })
 })

@@ -32,3 +32,17 @@ export function scrollTargetFor(
   if (mouse === 'none' || mouse === 'x10') return 'backlog'
   return 'application'
 }
+
+/**
+ * wheelPixels converts a wheel event's delta into pixels, whatever unit the
+ * browser reported it in (WheelEvent.deltaMode: pixels, lines or pages).
+ */
+export function wheelPixels(
+  e: { deltaY: number; deltaMode: number },
+  rowHeight: number,
+  rows: number
+): number {
+  if (e.deltaMode === 1) return e.deltaY * rowHeight
+  if (e.deltaMode === 2) return e.deltaY * rowHeight * rows
+  return e.deltaY
+}

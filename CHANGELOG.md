@@ -12,6 +12,9 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
+- The terminal now uses xterm.js 6. Its scrollbar looks different; mouse wheel
+  and trackpad scroll as far as before.
+
 ## 0.9.0 — 2026-12-27
 
 ### Upgrade / Breaking
