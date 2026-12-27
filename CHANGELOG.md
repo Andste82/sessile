@@ -22,6 +22,7 @@ now needs Go 1.27.5 or newer.
   flagged by `npm audit`.
 - Fixed: programs could not write to the clipboard with OSC 52. Over plain
   HTTP this works only shortly after a key press or tap, as browsers require.
+  Reloading a session does not repeat old clipboard writes.
 - Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
   for now, because 6.0 changes how scrolling behaves.
 

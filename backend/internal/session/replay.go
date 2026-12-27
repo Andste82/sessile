@@ -22,7 +22,9 @@ const (
 // buffer without limit.
 const maxParams = 64
 
-// sanitizeReplay removes the terminal *queries* from a ring-buffer snapshot.
+// sanitizeReplay removes the terminal *queries* from a ring-buffer snapshot, and
+// the clipboard writes (OSC 52): replayed, one of those would overwrite whatever
+// the user has copied since, on every reload and reconnect.
 //
 // A snapshot is raw PTY output, and PTY output contains questions as well as
 // drawing: `ESC [ c` asks the terminal what it is, `ESC [ 6 n` where the cursor
@@ -124,7 +126,7 @@ func sanitizeReplay(data []byte) []byte {
 		case vtString:
 			switch b {
 			case 0x07: // BEL terminates — xterm accepts it for all of them
-				if stringIsQuery(intro, payload, truncated) {
+				if dropString(intro, payload, truncated) {
 					drop(i)
 				}
 				st = vtGround
@@ -140,11 +142,16 @@ func sanitizeReplay(data []byte) []byte {
 
 		case vtStringEsc:
 			if b == '\\' { // ST
-				if stringIsQuery(intro, payload, truncated) {
+				if dropString(intro, payload, truncated) {
 					drop(i)
 				}
 				st = vtGround
 			} else {
+				// xterm.js dispatches an OSC that another ESC cuts short, so a
+				// clipboard write abandoned this way would still happen.
+				if isClipboardOSC(intro, payload) {
+					drop(i - 2) // up to, not including, that ESC
+				}
 				// The string never terminated: this ESC — the one at i-1 —
 				// abandons it and introduces a sequence of its own, which is
 				// the sequence the following bytes belong to. The unterminated
@@ -223,6 +230,17 @@ var winopReports = map[string]bool{
 	"19": true, // screen size in characters
 	"20": true, // icon label
 	"21": true, // window title
+}
+
+// dropString reports whether a completed string sequence stays out of a replay.
+func dropString(intro byte, payload []byte, truncated bool) bool {
+	return isClipboardOSC(intro, payload) || stringIsQuery(intro, payload, truncated)
+}
+
+// isClipboardOSC matches OSC 52 in both directions. Only the start of the
+// payload is looked at, so it holds for text far longer than maxParams.
+func isClipboardOSC(intro byte, payload []byte) bool {
+	return intro == ']' && bytes.HasPrefix(payload, []byte("52;"))
 }
 
 // stringIsQuery reports whether a completed string sequence asks for an answer.
