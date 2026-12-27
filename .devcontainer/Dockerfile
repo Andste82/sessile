@@ -52,11 +52,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # --- Go (official toolchain) --------------------------------------------------
 # apt's golang-go on Ubuntu 24.04 is 1.22; modernc.org/sqlite (and the backend
-# go.mod) require >= 1.25. Bake the matching 1.25.x so builds need no
+# go.mod) require >= 1.26. Bake the matching 1.26.x so builds need no
 # GOTOOLCHAIN auto-download. arch derived so the image builds on amd64 and arm64.
 ENV GOPATH=/root/go
 ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH
-RUN GO_VERSION=1.25.11 && ARCH="$(dpkg --print-architecture)" \
+RUN GO_VERSION=1.26.12 && ARCH="$(dpkg --print-architecture)" \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -o /tmp/go.tgz \
     && tar -C /usr/local -xzf /tmp/go.tgz \
     && rm /tmp/go.tgz \

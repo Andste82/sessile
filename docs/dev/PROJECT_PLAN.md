@@ -66,7 +66,7 @@ verify each milestone's acceptance criteria before moving on.
 
 ## 2. Technology Stack (final decisions)
 
-### Backend — Go 1.22+
+### Backend — Go 1.26+
 | Concern | Choice | Rationale |
 |---|---|---|
 | HTTP framework | `github.com/gin-gonic/gin` | Simple routing + middleware |
@@ -1727,7 +1727,7 @@ layout and §11 for what they do and don't encrypt.
 
 ### Docker (multi-stage)
 1. `node:22-alpine` (`--platform=$BUILDPLATFORM`) → build frontend
-2. `golang:1.25-alpine` (`--platform=$BUILDPLATFORM`) → copy `dist` in,
+2. `golang:1.26-alpine` (`--platform=$BUILDPLATFORM`) → copy `dist` in,
    `CGO_ENABLED=0 go build`, cross-compiled, version via `-ldflags`
 3. Runtime, two variants sharing everything below: `runtime-alpine`
    (default, musl/BusyBox) and `runtime-ubuntu` (glibc, for anyone linking
