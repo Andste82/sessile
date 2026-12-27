@@ -40,7 +40,7 @@
     },
     {
       "customType": "regex",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "managerFilePatterns": ["/^\\.github/workflows/(ci|vulncheck)\\.yml$/"],
       "matchStrings": ["golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
       "depNameTemplate": "golang.org/x/vuln",
       "datasourceTemplate": "go"
