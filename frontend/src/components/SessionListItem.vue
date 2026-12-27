@@ -43,14 +43,14 @@ const targetBadge = computed(() => (isSSH.value ? 'ssh' : props.session.shell))
       <span class="ml-auto font-mono text-xs text-slate-400">{{ targetBadge }}</span>
       <button
         v-if="session.status === 'stopped'"
-        class="rounded p-1 text-slate-500 opacity-100 transition hover:bg-slate-700 hover:text-emerald-400 sm:opacity-0 sm:group-hover:opacity-100"
+        class="rounded p-1 text-slate-500 transition hover:bg-slate-700 hover:text-emerald-400"
         title="Restart session"
         @click.prevent.stop="emit('restart', session.id)"
       >
         <ArrowPathIcon class="h-4 w-4" />
       </button>
       <button
-        class="rounded p-1 text-slate-500 opacity-100 transition hover:bg-slate-700 hover:text-slate-200 sm:opacity-0 sm:group-hover:opacity-100"
+        class="rounded p-1 text-slate-500 transition hover:bg-slate-700 hover:text-slate-200"
         title="Edit name and group"
         @click.prevent.stop="emit('edit', session)"
       >
@@ -59,7 +59,7 @@ const targetBadge = computed(() => (isSSH.value ? 'ssh' : props.session.shell))
       <!-- Destructive last, so the button next to the one being aimed for is
            never the one that deletes. -->
       <button
-        class="rounded p-1 text-slate-500 opacity-100 transition hover:bg-slate-700 hover:text-rose-400 sm:opacity-0 sm:group-hover:opacity-100"
+        class="rounded p-1 text-slate-500 transition hover:bg-slate-700 hover:text-rose-400"
         title="Delete session"
         @click.prevent.stop="emit('delete', session.id)"
       >

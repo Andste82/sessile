@@ -12,6 +12,9 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
+- Fixed: the buttons on the dashboard cards showed only on mouse hover, so on
+  tablets they were invisible but could still be tapped. They are always shown.
+
 ## 0.9.0 — 2026-12-27
 
 ### Upgrade / Breaking
