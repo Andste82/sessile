@@ -1614,8 +1614,9 @@ since the restart seeds the new buffer from the same snapshot.
 
 Every replay is therefore filtered (`sanitizeReplay`, `internal/session`): the
 device-attribute, status, mode, capability, window and colour/clipboard queries
-are dropped, and everything that draws or sets is passed through byte for byte.
-A query renders nothing, so the restored screen is unchanged. The filter runs
+are dropped, as are clipboard *writes* (OSC 52), which replayed would overwrite
+whatever the user has copied since. Everything that draws or sets is passed
+through byte for byte. Neither a query nor a clipboard write renders anything, so the restored screen is unchanged. The filter runs
 on the replay only — live output keeps its queries, or a running program would
 wait forever for an answer that was deleted.
 

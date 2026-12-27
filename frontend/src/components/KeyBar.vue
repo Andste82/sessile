@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ClipboardIcon } from '@heroicons/vue/24/outline'
 import type { Mods, ModName, SpecialKey } from '@/utils/keys'
 
 defineProps<{ mods: Mods }>()
 const emit = defineEmits<{
   (e: 'mod', name: ModName): void
   (e: 'key', key: SpecialKey): void
+  (e: 'paste'): void
 }>()
 
 // Sticky modifiers, highlighted while armed.
@@ -80,6 +82,19 @@ const btn =
         @pointerdown.prevent="emit('key', k.key)"
       >
         {{ k.label }}
+      </button>
+
+      <!-- click, not pointerdown: reading the clipboard needs a user
+           activation, which a touch only grants once the finger lifts. -->
+      <button
+        type="button"
+        :class="btn"
+        aria-label="Paste"
+        title="Paste"
+        @pointerdown.prevent
+        @click="emit('paste')"
+      >
+        <ClipboardIcon class="mx-auto h-4 w-4" />
       </button>
 
       <span class="w-px shrink-0 self-stretch bg-slate-700" />
