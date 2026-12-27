@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -79,5 +80,59 @@ func TestRingBufferSnapshotIsCopy(t *testing.T) {
 	snap[0] = 'H'
 	if got := rb.Snapshot(); !bytes.Equal(got, []byte("hello")) {
 		t.Fatalf("mutating a snapshot leaked into the buffer: %q", got)
+	}
+}
+
+// A full-screen program that ran longer than the buffer is long: its switch to
+// the alternate screen is gone, its drawing and its switch back are not.
+func TestSnapshotPutsTheAlternateScreenBack(t *testing.T) {
+	const enter, leave = "\x1b[?1049h", "\x1b[?1049l"
+	frames := strings.Repeat("\x1b[Hframe\r\n", 20)
+
+	rb := NewRingBuffer(64)
+	_, _ = rb.Write([]byte("$ htop\r\n" + enter))
+	_, _ = rb.Write([]byte(frames))
+	_, _ = rb.Write([]byte(leave + "$ exit\r\n"))
+
+	snap := string(rb.Snapshot())
+	if !strings.HasPrefix(snap, enter) || !strings.HasSuffix(snap, leave+"$ exit\r\n") {
+		t.Fatalf("Snapshot() = %q, want it to open on the alternate screen", snap)
+	}
+
+	// A restart loads that into a fresh buffer of the same size and adds to it,
+	// which drops the restored switch again.
+	next := NewRingBuffer(64)
+	_, _ = next.Write([]byte(snap))
+	_, _ = next.Write([]byte("-- restored --"))
+	if got := string(next.Snapshot()); !strings.HasPrefix(got, enter) {
+		t.Errorf("after a reload Snapshot() = %q", got)
+	}
+
+	// Once the switch back has been dropped too, nothing is put in front.
+	_, _ = rb.Write([]byte(strings.Repeat("x", 100)))
+	if got := string(rb.Snapshot()); strings.Contains(got, enter) {
+		t.Errorf("on the normal screen Snapshot() = %q", got)
+	}
+}
+
+// Wherever the drop falls inside a switch, no half of it is left at the front.
+func TestSnapshotNeverStartsInsideASequence(t *testing.T) {
+	const enter, rest = "\x1b[?1049h", "0123456789"
+	for keep := 1; keep < len(enter); keep++ {
+		rb := NewRingBuffer(keep + len(rest))
+		_, _ = rb.Write([]byte(enter))
+		_, _ = rb.Write([]byte(rest))
+		if got := string(rb.Snapshot()); got != enter+rest {
+			t.Errorf("keep %d: Snapshot() = %q, want %q", keep, got, enter+rest)
+		}
+	}
+}
+
+func TestResetLeavesTheAlternateScreen(t *testing.T) {
+	rb := NewRingBuffer(8)
+	_, _ = rb.Write([]byte("\x1b[?1049h\x1bc"))
+	_, _ = rb.Write([]byte("01234567"))
+	if got := string(rb.Snapshot()); got != "01234567" {
+		t.Errorf("Snapshot() = %q", got)
 	}
 }

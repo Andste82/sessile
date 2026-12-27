@@ -611,6 +611,14 @@ a snapshot that survived intact is unaffected. `replayBytes` counts both, which
 is what §5 asks of it. A session in a reset terminal — an ordinary shell —
 produces no preamble and no bytes.
 
+**Which screen the replay starts on.** A full-screen program that outlives the
+ring buffer loses its switch to the alternate screen but not the switch back,
+so its frames would be replayed into the history. The ring buffer therefore
+reads what it drops, and a snapshot whose first byte was drawn on the alternate
+screen starts with that switch again — in the replay and in the persisted
+scrollback alike. For the same reason the preamble names the screen in force
+where the replay starts, not the one the program is on now.
+
 **The picture itself can be missing too.** A program that repaints only what
 changed (Claude Code's input box, a status line under a spinner) drew its frame
 once, and a truncated replay no longer contains it. When output has been

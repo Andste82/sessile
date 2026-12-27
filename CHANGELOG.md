@@ -12,6 +12,9 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
+- Fixed: after a full-screen program such as htop or Claude Code had run for a
+  long time, a reload or restart drew its screens into the history.
+
 ## 0.9.0 — 2026-12-27
 
 ### Upgrade / Breaking
