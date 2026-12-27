@@ -51,7 +51,6 @@ func TestSanitizeReplayDropsQueries(t *testing.T) {
 		{"palette query", "a\x1b]4;1;?\x07b", "ab"},
 		{"clipboard read", "a\x1b]52;c;?\x07b", "ab"},
 		{"colour set is not a query", "a\x1b]11;rgb:00/00/00\x07b", "a\x1b]11;rgb:00/00/00\x07b"},
-		{"clipboard write is not a query", "a\x1b]52;c;bG9uZw==\x07b", "a\x1b]52;c;bG9uZw==\x07b"},
 		// A shell that puts the command line in the window title writes these.
 		{"window title is not a query", "a\x1b]0;why?\x07b", "a\x1b]0;why?\x07b"},
 		{"icon title is not a query", "a\x1b]1;make test?\x07b", "a\x1b]1;make test?\x07b"},
@@ -161,5 +160,24 @@ func TestAttachReplayCarriesNoQuery(t *testing.T) {
 	if att.ReplayBytes != len(sent) {
 		t.Errorf("attached replayBytes = %d, want %d (the bytes actually sent)",
 			att.ReplayBytes, len(sent))
+	}
+}
+
+func TestSanitizeReplayDropsClipboardWrites(t *testing.T) {
+	long := strings.Repeat("QUJD", 100) // well past maxParams
+	tests := []struct{ name, in, want string }{
+		{"BEL", "a\x1b]52;c;aGFsbG8=\x07b", "ab"},
+		{"ST", "a\x1b]52;c;aGFsbG8=\x1b\\b", "ab"},
+		{"long payload", "a\x1b]52;c;" + long + "\x07b", "ab"},
+		{"cut short by another sequence", "a\x1b]52;c;aGFsbG8=\x1b[31mb", "a\x1b[31mb"},
+		{"still in flight", "a\x1b]52;c;aGFs", "a\x1b]52;c;aGFs"},
+		{"other OSC is kept", "a\x1b]520;x\x07b", "a\x1b]520;x\x07b"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := string(sanitizeReplay([]byte(tc.in))); got != tc.want {
+				t.Errorf("sanitizeReplay(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
 	}
 }

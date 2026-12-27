@@ -1,5 +1,6 @@
 import { ref, shallowRef, watch } from "vue";
 import { Terminal } from "@xterm/xterm";
+import { copyWithoutClipboardApi } from "@/utils/clipboardWrite";
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -7,7 +8,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { applyUnicodeVersion } from "@/utils/unicode";
 import { scrollTargetFor, type MouseTracking } from "@/utils/gesture";
 import { useUiStore } from "@/stores/ui";
-import { loadSymbolFont, symbolFontFamilies } from "@/utils/fonts";
+import { loadSymbolFont, terminalFontFamily } from "@/utils/fonts";
 import { planReconnect, type ConnStatus } from "@/utils/reconnect";
 import { encodeResize, parseControl, sessionWsURL } from "@/api/wsProtocol";
 import {
@@ -48,30 +49,6 @@ import {
 // Re-exported so the components that render a connection state keep importing
 // it from the composable that owns one.
 export type { ConnStatus };
-
-// Monospace stack first — xterm measures the cell from it, and every font here
-// has the digits it measures with, so the emoji fallbacks appended at the end
-// cannot change the cell size. Naming them matters anyway: without an emoji
-// font in the stack a browser is free to fall back to a proportional face
-// whose glyph overhangs the two cells we now reserve (issue #27).
-// The symbol faces sit between the two groups: after the monospace ones, so
-// they can never be asked for a character those already have, and before the
-// emoji ones, so ☠ ⚛ ☢ ⌘ ■ get the monochrome glyph that fits their single cell
-// instead of a two-cell emoji (issue #46). They ship with the app — see
-// utils/fonts.ts for why leaving that to the machine did not work.
-// The size the stack is rendered at is the user's, and lives in the ui store.
-const fontFamily = [
-  "ui-monospace",
-  "SFMono-Regular",
-  '"SF Mono"',
-  "Menlo",
-  "Consolas",
-  "monospace",
-  ...symbolFontFamilies,
-  '"Apple Color Emoji"',
-  '"Segoe UI Emoji"',
-  '"Noto Color Emoji"',
-].join(", ");
 
 // Dark theme matching the app palette (slate).
 const theme = {
@@ -265,17 +242,22 @@ export function useTerminal() {
   // process in the session pull whatever the user last copied, so readText
   // answers with an empty string. Sessions are mirrored into every open tab;
   // only the tab the user is looking at writes, or each mirror would race to
-  // overwrite the clipboard. A refused write (insecure context, no user
+  // overwrite the clipboard. Over plain http there is no Clipboard API, and the
+  // older copy command is tried instead. A refused write (no recent user
   // gesture) is dropped — the terminal must not break over a clipboard.
   const clipboardProvider: IClipboardProvider = {
     readText: () => "",
     async writeText(_selection, text) {
       if (!document.hasFocus()) return;
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        // Clipboard access denied; nothing sensible to do.
+      if (window.isSecureContext && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {
+          // Refused: the copy command below may still be allowed.
+        }
       }
+      copyWithoutClipboardApi(document, text);
     },
   };
 
@@ -316,7 +298,7 @@ export function useTerminal() {
     const t = new Terminal({
       scrollback: 5000,
       cursorBlink: true,
-      fontFamily,
+      fontFamily: terminalFontFamily,
       // Read after the await, so a size changed while the font was in flight is
       // the one the terminal opens at — the watcher below has nothing to apply
       // it to until then.
@@ -613,6 +595,13 @@ export function useTerminal() {
     const ta = term.value?.textarea;
     if (ta) ta.value = "";
     term.value?.paste(text);
+  }
+
+  // pasteText is the key bar's paste button and its dialog: the same delivery as
+  // a native paste, so bracketed paste and line endings are handled alike.
+  function pasteText(text: string) {
+    deliverPaste(text);
+    term.value?.focus();
   }
 
   // beginImeSequence opens a sequence, or starts a fresh one when the last
@@ -1293,6 +1282,7 @@ export function useTerminal() {
     dispose,
     toggleMod,
     pressSpecial,
+    pasteText,
     focus,
     fit: doFit,
   };
