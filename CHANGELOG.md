@@ -23,7 +23,6 @@ now needs Go 1.27.5 or newer.
 - Fixed: programs could not write to the clipboard with OSC 52.
 - Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
   for now, because 6.0 changes how scrolling behaves.
-
 - Fixed: on phones, a gap could stay between the key bar and the keyboard.
 
 ## 0.8.0 — 2026-11-13
