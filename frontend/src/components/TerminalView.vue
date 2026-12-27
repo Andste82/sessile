@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import "@xterm/xterm/css/xterm.css";
 import { useTerminal, type ConnStatus } from "@/composables/useTerminal";
 import { useUiStore } from "@/stores/ui";
 import { hasFinePointer } from "@/utils/device";
+import { readClipboard } from "@/utils/clipboardRead";
 import KeyBar from "./KeyBar.vue";
+import PasteDialog from "./PasteDialog.vue";
 
 const props = defineProps<{ sessionId: string }>();
 const emit = defineEmits<{ (e: "status", s: ConnStatus): void }>();
@@ -17,8 +19,32 @@ const ui = useUiStore();
 // mount: pointer capability doesn't change from a resize or a rotation.
 const touchPrimary = !hasFinePointer(window);
 const host = ref<HTMLElement | null>(null);
-const { status, mods, open, connect, dispose, toggleMod, pressSpecial, focus } =
-  useTerminal();
+const {
+  status,
+  mods,
+  open,
+  connect,
+  dispose,
+  toggleMod,
+  pressSpecial,
+  pasteText,
+  focus,
+} = useTerminal();
+
+const pasteDialogOpen = ref(false);
+
+async function paste() {
+  const text = await readClipboard(window.isSecureContext, navigator.clipboard);
+  if (text === null) pasteDialogOpen.value = true;
+  else pasteText(text);
+}
+
+async function sendPasted(text: string) {
+  pasteDialogOpen.value = false;
+  // After the dialog is gone: while it is open it traps the focus.
+  await nextTick();
+  pasteText(text);
+}
 
 watch(status, (s) => emit("status", s));
 
@@ -53,6 +79,12 @@ defineExpose({ focus });
       class="shrink-0"
       @mod="toggleMod"
       @key="pressSpecial"
+      @paste="paste"
+    />
+    <PasteDialog
+      :open="pasteDialogOpen"
+      @close="pasteDialogOpen = false"
+      @send="sendPasted"
     />
   </div>
 </template>

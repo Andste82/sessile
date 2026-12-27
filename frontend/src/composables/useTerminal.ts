@@ -615,6 +615,13 @@ export function useTerminal() {
     term.value?.paste(text);
   }
 
+  // pasteText is the key bar's paste button and its dialog: the same delivery as
+  // a native paste, so bracketed paste and line endings are handled alike.
+  function pasteText(text: string) {
+    deliverPaste(text);
+    term.value?.focus();
+  }
+
   // beginImeSequence opens a sequence, or starts a fresh one when the last
   // word has already been delivered — a composition that begins after a flush
   // is the next word, not a correction of the last.
@@ -1293,6 +1300,7 @@ export function useTerminal() {
     dispose,
     toggleMod,
     pressSpecial,
+    pasteText,
     focus,
     fit: doFit,
   };
