@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
   clampFontSize,
@@ -540,33 +540,70 @@ describe('keyboardOpen', () => {
   })
 })
 
-// The app shell is sized from viewportBox on phones, so it has to follow the
-// visual viewport through a keyboard opening and through iOS panning the page.
+// viewportBox sizes the app shell only where the keyboard covers the page (iOS).
+// Where the page shrinks with it (Android), CSS does the sizing and it is null.
 describe('viewportBox', () => {
-  it('follows the visual viewport on resize and scroll', () => {
+  function withVisualViewport() {
     const handlers: Record<string, (() => void)[]> = {}
-    const vv = {
-      offsetTop: 0,
-      height: 851,
-      addEventListener: (type: string, fn: () => void) => {
-        ;(handlers[type] ??= []).push(fn)
-      },
+    const on = (type: string, fn: () => void) => {
+      ;(handlers[type] ??= []).push(fn)
     }
-    ;(globalThis as { window?: unknown }).window = {
-      innerHeight: 851,
-      innerWidth: 393,
-      visualViewport: vv,
-      addEventListener: () => {},
-    }
+    const vv = { offsetTop: 0, height: 851, width: 393, addEventListener: on }
+    const win = { innerHeight: 851, innerWidth: 393, visualViewport: vv, addEventListener: on }
+    ;(globalThis as { window?: unknown }).window = win
+    return { win, vv, fire: (type: string) => handlers[type]?.forEach((fn) => fn()) }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('follows the visual viewport when only that one shrinks', () => {
+    const { vv, fire } = withVisualViewport()
     const ui = useUiStore()
-    expect(ui.viewportBox).toEqual({ top: 0, height: 851 })
+    expect(ui.viewportBox).toBeNull()
 
     vv.height = 531
-    handlers.resize?.forEach((fn) => fn())
+    fire('resize')
     expect(ui.viewportBox).toEqual({ top: 0, height: 531 })
 
     vv.offsetTop = 40
-    handlers.scroll?.forEach((fn) => fn())
+    fire('scroll')
     expect(ui.viewportBox).toEqual({ top: 40, height: 531 })
+  })
+
+  it('leaves the sizing to CSS when the page shrinks with the keyboard', () => {
+    const { win, vv, fire } = withVisualViewport()
+    const ui = useUiStore()
+
+    win.innerHeight = 531
+    vv.height = 530.6
+    fire('resize')
+    expect(ui.viewportBox).toBeNull()
+  })
+
+  it.each(['touchend', 'keyup', 'focusin', 'focusout'])(
+    'looks again after %s when a change came without an event',
+    (type) => {
+      vi.useFakeTimers()
+      const { vv, fire } = withVisualViewport()
+      const ui = useUiStore()
+      vv.height = 481
+      fire('resize')
+
+      vv.height = 531
+      fire(type)
+      vi.advanceTimersByTime(300)
+      expect(ui.viewportBox).toEqual({ top: 0, height: 531 })
+    },
+  )
+
+  it('looks again after an event that still carried the old height', () => {
+    vi.useFakeTimers()
+    const { vv, fire } = withVisualViewport()
+    const ui = useUiStore()
+
+    fire('resize')
+    vv.height = 531
+    vi.advanceTimersByTime(300)
+    expect(ui.viewportBox).toEqual({ top: 0, height: 531 })
   })
 })
