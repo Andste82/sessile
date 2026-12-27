@@ -172,3 +172,69 @@ func TestResizeFromADetachedClientIsIgnored(t *testing.T) {
 		t.Fatalf("a detached client set the size: got %dx%d", rows, cols)
 	}
 }
+
+// lastSize is the size the client was last told to draw at.
+func lastSize(c *recordingClient) (SizeMsg, int) {
+	controls, _ := c.snapshot()
+	var last SizeMsg
+	n := 0
+	for _, v := range controls {
+		if m, ok := v.(SizeMsg); ok {
+			last, n = m, n+1
+		}
+	}
+	return last, n
+}
+
+// A client has to draw at the PTY's size, so it has to be told: a wider window
+// that wraps elsewhere garbles every line the shell redraws.
+func TestClientsAreToldTheSharedSize(t *testing.T) {
+	mgr, _, _ := testManager(t)
+	info, _, err := mgr.CreateLocal("test-user", "told", "", ".", "sh", CreateOptions{})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	attach := func(id string) *recordingClient {
+		c := &recordingClient{id: id}
+		if _, err := mgr.Attach(info.ID, "test-user", c); err != nil {
+			t.Fatalf("attach %s: %v", id, err)
+		}
+		return c
+	}
+	resize := func(c *recordingClient, rows, cols uint16) {
+		if err := mgr.Resize(info.ID, c, rows, cols); err != nil {
+			t.Fatalf("resize %s: %v", c.id, err)
+		}
+	}
+	want := func(c *recordingClient, rows, cols uint16) {
+		t.Helper()
+		if got, _ := lastSize(c); got.Rows != rows || got.Cols != cols {
+			t.Errorf("%s was told %dx%d, want %dx%d", c.id, got.Rows, got.Cols, rows, cols)
+		}
+	}
+
+	desktop := attach("desktop")
+	if _, n := lastSize(desktop); n != 0 {
+		t.Errorf("first client was told a size before anyone had one")
+	}
+	resize(desktop, 31, 135)
+
+	phone := attach("phone")
+	want(phone, 31, 135) // on attach, ahead of the replay
+
+	resize(phone, 35, 58)
+	want(desktop, 31, 58)
+	want(phone, 31, 58)
+
+	// A report that changes nothing is still answered: the reporter may have
+	// gone back to drawing at its own size.
+	_, before := lastSize(desktop)
+	resize(desktop, 31, 135)
+	want(desktop, 31, 58)
+	if _, after := lastSize(desktop); after != before+1 {
+		t.Errorf("desktop got %d size messages for its report, want 1", after-before)
+	}
+
+	mgr.Detach(info.ID, phone)
+	want(desktop, 31, 135)
+}

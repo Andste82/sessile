@@ -1,5 +1,6 @@
 import { ref, shallowRef, watch } from "vue";
 import { Terminal } from "@xterm/xterm";
+import { createSharedSize } from "@/utils/sharedSize";
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -1148,19 +1149,25 @@ export function useTerminal() {
     if (e.cancelable) e.preventDefault();
   }
 
-  function doFit() {
-    if (!fit || !term.value) return;
-    try {
-      fit.fit();
-    } catch {
-      return;
-    }
-    sendResize();
-  }
+  // Two sizes: this window's and the session's — see utils/sharedSize.ts.
+  const size = createSharedSize({
+    capacity: () => fit?.proposeDimensions(),
+    draw: ({ cols, rows }) => {
+      const t = term.value;
+      if (t && (t.cols !== cols || t.rows !== rows)) t.resize(cols, rows);
+    },
+    report: ({ cols, rows }) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(encodeResize(cols, rows));
+    },
+  });
 
-  function sendResize() {
-    if (!term.value || !ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(encodeResize(term.value.cols, term.value.rows));
+  function doFit() {
+    if (!term.value) return;
+    try {
+      size.fit();
+    } catch {
+      // The renderer is not measurable yet; the next resize tries again.
+    }
   }
 
   function connect(id: string) {
@@ -1180,7 +1187,7 @@ export function useTerminal() {
       status.value = "connected";
       reconnectAttempts = 0;
       // Push our current geometry so the PTY matches the viewport.
-      sendResize();
+      doFit();
     };
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") {
@@ -1220,12 +1227,19 @@ export function useTerminal() {
         // Clear before the ring-buffer replay so it renders from a clean slate.
         term.value?.reset();
         resetKeyboardProtocol(keyboard);
+        // Also after a restart, where the new session has not heard it yet.
+        size.attached();
         // A second attach on a live connection is a restart: the session ended,
         // someone — not necessarily this browser — started it again, and the
         // server moved us to the new shell. Saying so here is what takes the
         // "session ended" banner down everywhere, rather than only in the tab
         // whose button was clicked.
         status.value = "connected";
+        break;
+      case "size":
+        // Behind the output already queued, which was drawn for the old size:
+        // resize() would otherwise overtake it.
+        term.value?.write("", () => size.received(msg));
         break;
       case "exit":
         status.value = "exited";
