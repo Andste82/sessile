@@ -40,7 +40,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 # (CGO_ENABLED=0) and does not care, but the *shells* run user programs:
 #
 #   alpine  — ~8 MB base, musl libc, BusyBox coreutils. The default.
-#   ubuntu  — ~78 MB base, glibc, GNU coreutils. Pick this when sessions run
+#   ubuntu  — ~100 MB base, glibc, GNU coreutils. Pick this when sessions run
 #             precompiled binaries or toolchains that assume glibc, which is a
 #             common way to lose an afternoon on musl.
 #
