@@ -135,6 +135,16 @@ type AttachedMsg struct {
 	ReplayBytes int    `json:"replayBytes"`
 }
 
+// SizeMsg tells a client the size the PTY has, which is what it has to draw
+// with: smaller than its own window whenever a smaller one is attached.
+type SizeMsg struct {
+	Type string `json:"type"` // "size"
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+}
+
+func newSize(rows, cols uint16) SizeMsg { return SizeMsg{Type: "size", Cols: cols, Rows: rows} }
+
 // ExitMsg is sent when the shell process ends.
 type ExitMsg struct {
 	Type string `json:"type"` // "exit"
