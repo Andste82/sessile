@@ -35,6 +35,30 @@ const SYMBOL_FONTS = [
 
 export const symbolFontFamilies: readonly string[] = SYMBOL_FONTS.map((f) => f.family)
 
+// Monospace stack first — xterm measures the cell from it, and every font here
+// has the digits it measures with, so the emoji fallbacks appended at the end
+// cannot change the cell size. Naming them matters anyway: without an emoji
+// font in the stack a browser is free to fall back to a proportional face
+// whose glyph overhangs the two cells we now reserve (issue #27).
+// The symbol faces sit between the two groups: after the monospace ones, so
+// they can never be asked for a character those already have, and before the
+// emoji ones, so ☠ ⚛ ☢ ⌘ ■ get the monochrome glyph that fits their single cell
+// instead of a two-cell emoji (issue #46). They ship with the app — see
+// above for why leaving that to the machine did not work.
+// The size the stack is rendered at is the user's, and lives in the ui store.
+export const terminalFontFamily = [
+  'ui-monospace',
+  'SFMono-Regular',
+  '"SF Mono"',
+  'Menlo',
+  'Consolas',
+  'monospace',
+  ...symbolFontFamilies,
+  '"Apple Color Emoji"',
+  '"Segoe UI Emoji"',
+  '"Noto Color Emoji"',
+].join(', ')
+
 // How long the terminal waits for the fonts before opening anyway. A font that
 // is slow to arrive is not a reason to sit on a blank terminal; it only costs
 // the width of a symbol that appears before it lands.
