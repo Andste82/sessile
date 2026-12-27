@@ -611,6 +611,13 @@ a snapshot that survived intact is unaffected. `replayBytes` counts both, which
 is what §5 asks of it. A session in a reset terminal — an ordinary shell —
 produces no preamble and no bytes.
 
+**The picture itself can be missing too.** A program that repaints only what
+changed (Claude Code's input box, a status line under a spinner) drew its frame
+once, and a truncated replay no longer contains it. When output has been
+dropped, the first size a newly attached client reports therefore takes one row
+off the PTY and gives it back, so the program draws afresh — unless that report
+changed the size anyway. Clients are not told, and nothing is emulated.
+
 **tmux does not have this problem** because its state does not live in the
 stream: it parses output into a screen model with a mode bitset beside it, and
 writes those modes out to whichever client attaches. This is that half of tmux's

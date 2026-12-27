@@ -23,8 +23,6 @@ now needs Go 1.27.5 or newer.
 - Fixed: programs could not write to the clipboard with OSC 52. Over plain
   HTTP this works only shortly after a key press or tap, as browsers require.
   Reloading a session does not repeat old clipboard writes.
-- Fixed: programs could not write to the clipboard with OSC 52 (over HTTPS or
-  `localhost`).
 - The key bar on phones has a paste button, since a long press now selects text
   instead of opening the browser's paste menu.
 - Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
@@ -33,6 +31,8 @@ now needs Go 1.27.5 or newer.
   garbled output, for example when stepping through the shell history. All
   windows now use the size of the smallest.
 - Fixed: on phones, a gap could stay between the key bar and the keyboard.
+- Fixed: after a reconnect or reload, full-screen programs could be missing
+  parts of their screen until the window was resized.
 
 ## 0.8.0 — 2026-11-13
 
