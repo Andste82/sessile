@@ -966,6 +966,12 @@ Server → Client:
   cursor over rows it never drew, leaving its screen behind. The smallest size
   fits every window, which is the answer tmux reaches from the same starting
   point. A client with a larger window has unused space, as a tmux client does.
+  For that the clients have to draw at the PTY's size, so the server tells them:
+  `{"type":"size","cols":58,"rows":31}` — to all of them when it changes, to
+  the reporter when its report changed nothing, and between `attached` and the
+  replay when another window already holds a size. `resize` always carries what
+  the window has room for, never the size last received, or a session could
+  only ever shrink.
 - Keep-alive: server sends WS ping every 30 s, expects pong within 10 s
   (gorilla ping/pong handlers). No JSON-level heartbeat needed.
 - Attach sequence, in order: upgrade → send `attached` control frame →
@@ -1608,8 +1614,9 @@ since the restart seeds the new buffer from the same snapshot.
 
 Every replay is therefore filtered (`sanitizeReplay`, `internal/session`): the
 device-attribute, status, mode, capability, window and colour/clipboard queries
-are dropped, and everything that draws or sets is passed through byte for byte.
-A query renders nothing, so the restored screen is unchanged. The filter runs
+are dropped, as are clipboard *writes* (OSC 52), which replayed would overwrite
+whatever the user has copied since. Everything that draws or sets is passed
+through byte for byte. Neither a query nor a clipboard write renders anything, so the restored screen is unchanged. The filter runs
 on the replay only — live output keeps its queries, or a running program would
 wait forever for an answer that was deleted.
 

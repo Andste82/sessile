@@ -1,5 +1,7 @@
 import { ref, shallowRef, watch } from "vue";
 import { Terminal } from "@xterm/xterm";
+import { createSharedSize } from "@/utils/sharedSize";
+import { copyWithoutClipboardApi } from "@/utils/clipboardWrite";
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -7,7 +9,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { applyUnicodeVersion } from "@/utils/unicode";
 import { scrollTargetFor, type MouseTracking } from "@/utils/gesture";
 import { useUiStore } from "@/stores/ui";
-import { loadSymbolFont, symbolFontFamilies } from "@/utils/fonts";
+import { loadSymbolFont, terminalFontFamily } from "@/utils/fonts";
 import { planReconnect, type ConnStatus } from "@/utils/reconnect";
 import { encodeResize, parseControl, sessionWsURL } from "@/api/wsProtocol";
 import {
@@ -48,30 +50,6 @@ import {
 // Re-exported so the components that render a connection state keep importing
 // it from the composable that owns one.
 export type { ConnStatus };
-
-// Monospace stack first — xterm measures the cell from it, and every font here
-// has the digits it measures with, so the emoji fallbacks appended at the end
-// cannot change the cell size. Naming them matters anyway: without an emoji
-// font in the stack a browser is free to fall back to a proportional face
-// whose glyph overhangs the two cells we now reserve (issue #27).
-// The symbol faces sit between the two groups: after the monospace ones, so
-// they can never be asked for a character those already have, and before the
-// emoji ones, so ☠ ⚛ ☢ ⌘ ■ get the monochrome glyph that fits their single cell
-// instead of a two-cell emoji (issue #46). They ship with the app — see
-// utils/fonts.ts for why leaving that to the machine did not work.
-// The size the stack is rendered at is the user's, and lives in the ui store.
-const fontFamily = [
-  "ui-monospace",
-  "SFMono-Regular",
-  '"SF Mono"',
-  "Menlo",
-  "Consolas",
-  "monospace",
-  ...symbolFontFamilies,
-  '"Apple Color Emoji"',
-  '"Segoe UI Emoji"',
-  '"Noto Color Emoji"',
-].join(", ");
 
 // Dark theme matching the app palette (slate).
 const theme = {
@@ -265,17 +243,22 @@ export function useTerminal() {
   // process in the session pull whatever the user last copied, so readText
   // answers with an empty string. Sessions are mirrored into every open tab;
   // only the tab the user is looking at writes, or each mirror would race to
-  // overwrite the clipboard. A refused write (insecure context, no user
+  // overwrite the clipboard. Over plain http there is no Clipboard API, and the
+  // older copy command is tried instead. A refused write (no recent user
   // gesture) is dropped — the terminal must not break over a clipboard.
   const clipboardProvider: IClipboardProvider = {
     readText: () => "",
     async writeText(_selection, text) {
       if (!document.hasFocus()) return;
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        // Clipboard access denied; nothing sensible to do.
+      if (window.isSecureContext && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {
+          // Refused: the copy command below may still be allowed.
+        }
       }
+      copyWithoutClipboardApi(document, text);
     },
   };
 
@@ -316,7 +299,7 @@ export function useTerminal() {
     const t = new Terminal({
       scrollback: 5000,
       cursorBlink: true,
-      fontFamily,
+      fontFamily: terminalFontFamily,
       // Read after the await, so a size changed while the font was in flight is
       // the one the terminal opens at — the watcher below has nothing to apply
       // it to until then.
@@ -613,6 +596,13 @@ export function useTerminal() {
     const ta = term.value?.textarea;
     if (ta) ta.value = "";
     term.value?.paste(text);
+  }
+
+  // pasteText is the key bar's paste button and its dialog: the same delivery as
+  // a native paste, so bracketed paste and line endings are handled alike.
+  function pasteText(text: string) {
+    deliverPaste(text);
+    term.value?.focus();
   }
 
   // beginImeSequence opens a sequence, or starts a fresh one when the last
@@ -1148,19 +1138,25 @@ export function useTerminal() {
     if (e.cancelable) e.preventDefault();
   }
 
-  function doFit() {
-    if (!fit || !term.value) return;
-    try {
-      fit.fit();
-    } catch {
-      return;
-    }
-    sendResize();
-  }
+  // Two sizes: this window's and the session's — see utils/sharedSize.ts.
+  const size = createSharedSize({
+    capacity: () => fit?.proposeDimensions(),
+    draw: ({ cols, rows }) => {
+      const t = term.value;
+      if (t && (t.cols !== cols || t.rows !== rows)) t.resize(cols, rows);
+    },
+    report: ({ cols, rows }) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(encodeResize(cols, rows));
+    },
+  });
 
-  function sendResize() {
-    if (!term.value || !ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(encodeResize(term.value.cols, term.value.rows));
+  function doFit() {
+    if (!term.value) return;
+    try {
+      size.fit();
+    } catch {
+      // The renderer is not measurable yet; the next resize tries again.
+    }
   }
 
   function connect(id: string) {
@@ -1180,7 +1176,7 @@ export function useTerminal() {
       status.value = "connected";
       reconnectAttempts = 0;
       // Push our current geometry so the PTY matches the viewport.
-      sendResize();
+      doFit();
     };
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") {
@@ -1220,12 +1216,19 @@ export function useTerminal() {
         // Clear before the ring-buffer replay so it renders from a clean slate.
         term.value?.reset();
         resetKeyboardProtocol(keyboard);
+        // Also after a restart, where the new session has not heard it yet.
+        size.attached();
         // A second attach on a live connection is a restart: the session ended,
         // someone — not necessarily this browser — started it again, and the
         // server moved us to the new shell. Saying so here is what takes the
         // "session ended" banner down everywhere, rather than only in the tab
         // whose button was clicked.
         status.value = "connected";
+        break;
+      case "size":
+        // Behind the output already queued, which was drawn for the old size:
+        // resize() would otherwise overtake it.
+        term.value?.write("", () => size.received(msg));
         break;
       case "exit":
         status.value = "exited";
@@ -1293,6 +1296,7 @@ export function useTerminal() {
     dispose,
     toggleMod,
     pressSpecial,
+    pasteText,
     focus,
     fit: doFit,
   };

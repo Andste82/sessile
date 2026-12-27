@@ -98,6 +98,7 @@ type Session struct {
 	hostOps     *hostops.HostSession // process tree + file browser/transfer (§4.10)
 	buffer      *RingBuffer
 	clients     map[Client]clientGeom
+	sizeMu      sync.Mutex    // serialises applySize; taken before mu
 	lastPersist time.Time     // throttles LastActivity DB writes (§4.6)
 	exited      chan struct{} // closed by the read loop once the shell is reaped
 	discarded   bool          // Delete has removed this session and its files
@@ -209,6 +210,11 @@ func (s *Session) attach(c Client) {
 		replay = append(pre, replay...)
 	}
 	c.SendControl(newAttached(s.ID, len(replay)))
+	// Ahead of the replay, so it is drawn at the width the other windows are
+	// using. With none of them, the client's own window decides.
+	if _, _, ok := s.smallestLocked(); ok {
+		c.SendControl(newSize(s.Rows, s.Cols))
+	}
 	if len(replay) > 0 {
 		c.Send(replay)
 	}
@@ -222,11 +228,8 @@ func (s *Session) attach(c Client) {
 func (s *Session) detach(c Client) {
 	s.mu.Lock()
 	delete(s.clients, c)
-	rows, cols, ok := s.smallestLocked()
 	s.mu.Unlock()
-	if ok {
-		s.applySize(rows, cols)
-	}
+	_ = s.applySize(nil)
 }
 
 // resize records what c can display and sizes the session to the smallest
@@ -242,12 +245,8 @@ func (s *Session) resize(c Client, rows, cols uint16) error {
 		return nil
 	}
 	s.clients[c] = clientGeom{rows: rows, cols: cols, known: true}
-	rows, cols, ok := s.smallestLocked()
 	s.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	return s.applySize(rows, cols)
+	return s.applySize(c)
 }
 
 // smallestLocked returns the largest size every attached client can display —
@@ -274,23 +273,51 @@ func (s *Session) smallestLocked() (rows, cols uint16, ok bool) {
 	return rows, cols, ok
 }
 
-// applySize resizes the PTY, and records the size on the session, if it is not
-// the size already in force. Resizing raises SIGWINCH, so repeating one costs
-// every full-screen program a redraw it does not need.
-func (s *Session) applySize(rows, cols uint16) error {
+// applySize sizes the PTY to the smallest attached window and tells the
+// clients. The PTY is left alone if that is the size already in force — resizing
+// raises SIGWINCH, so repeating one costs every full-screen program a redraw —
+// and then only reporter, if any, is told: it may be drawing at another size.
+//
+// The message is queued before the PTY is resized, and under the lock broadcast
+// takes, so no output drawn for the new size can reach a client ahead of it.
+func (s *Session) applySize(reporter Client) error {
+	s.sizeMu.Lock()
+	defer s.sizeMu.Unlock()
+
 	s.mu.Lock()
-	unchanged := s.Rows == rows && s.Cols == cols
-	s.mu.Unlock()
-	if unchanged {
+	rows, cols, ok := s.smallestLocked()
+	if !ok {
+		s.mu.Unlock()
 		return nil
 	}
+	oldRows, oldCols := s.Rows, s.Cols
+	if oldRows == rows && oldCols == cols {
+		if _, attached := s.clients[reporter]; attached {
+			reporter.SendControl(newSize(rows, cols))
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	s.Rows, s.Cols = rows, cols
+	s.sendSizeLocked(rows, cols)
+	s.mu.Unlock()
+
+	// Outside the lock: for SSH this is a request on the network.
 	if err := s.backend.Resize(rows, cols); err != nil {
+		s.mu.Lock()
+		s.Rows, s.Cols = oldRows, oldCols
+		s.sendSizeLocked(oldRows, oldCols)
+		s.mu.Unlock()
 		return err
 	}
-	s.mu.Lock()
-	s.Rows, s.Cols = rows, cols
-	s.mu.Unlock()
 	return nil
+}
+
+// sendSizeLocked sends the size to every client. s.mu must be held.
+func (s *Session) sendSizeLocked(rows, cols uint16) {
+	for c := range s.clients {
+		c.SendControl(newSize(rows, cols))
+	}
 }
 
 // broadcast appends data to the ring buffer and fans it out to every attached

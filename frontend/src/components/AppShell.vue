@@ -37,14 +37,14 @@ const touchPrimary = !hasFinePointer(window)
 </script>
 
 <template>
-  <!-- On phones the shell is sized to the visible area (see viewportBox in
-       stores/ui.ts), so the keyboard does not cover the bottom of the terminal.
-       Desktop keeps h-dvh. -->
+  <!-- h-dvh, except where a phone's keyboard covers the page instead of
+       shrinking it: then the shell is sized to the visible area (see
+       viewportBox in stores/ui.ts). -->
   <div
     class="flex overflow-hidden bg-slate-900 text-slate-200"
-    :class="touchPrimary ? '' : 'h-dvh'"
+    :class="touchPrimary && ui.viewportBox ? '' : 'h-dvh'"
     :style="
-      touchPrimary
+      touchPrimary && ui.viewportBox
         ? {
             position: 'fixed',
             left: 0,

@@ -7,6 +7,11 @@ export interface AttachedControl {
   sessionId: string
   replayBytes: number
 }
+export interface SizeControl {
+  type: 'size'
+  cols: number
+  rows: number
+}
 export interface ExitControl {
   type: 'exit'
 }
@@ -15,7 +20,7 @@ export interface ErrorControl {
   message: string
 }
 
-export type ServerControl = AttachedControl | ExitControl | ErrorControl
+export type ServerControl = AttachedControl | SizeControl | ExitControl | ErrorControl
 
 /** Parse a server→client text control frame, or null if it is not valid. */
 export function parseControl(data: string): ServerControl | null {
@@ -31,6 +36,11 @@ export function parseControl(data: string): ServerControl | null {
     case 'attached':
       if (typeof m.sessionId === 'string' && typeof m.replayBytes === 'number') {
         return { type: 'attached', sessionId: m.sessionId, replayBytes: m.replayBytes }
+      }
+      return null
+    case 'size':
+      if (typeof m.cols === 'number' && typeof m.rows === 'number' && m.cols > 0 && m.rows > 0) {
+        return { type: 'size', cols: m.cols, rows: m.rows }
       }
       return null
     case 'exit':
