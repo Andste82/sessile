@@ -1,8 +1,8 @@
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# ubuntu:24.04 sets no locale, and glibc's default C locale is ASCII-only. That
+# ubuntu:26.04 sets no locale, and glibc's default C locale is ASCII-only. That
 # reaches sessions started by `make dev-backend`: the backend inherits this env
 # and passes it to every shell it spawns, where bash rejects a typed umlaut with
 # a BEL and zsh shows it as <ffffffff>. C.UTF-8 is built in and needs no locale
@@ -32,9 +32,9 @@ ENV LANG=C.UTF-8
 #   procps psmisc iproute2       finding and stopping stray test processes by pid
 #   setsid (util-linux)          starts a child outside the shell's process group,
 #                                which internal/session's terminate tests need
-#   (Go tarball)                 backend toolchain — official 1.25.x baked below
+#   (Go tarball)                 backend toolchain — official 1.27.x baked below
 #                                (apt's golang-go is 1.22; modernc.org/sqlite
-#                                needs >= 1.25). Works offline / GOTOOLCHAIN=local.
+#                                needs >= 1.27). Works offline / GOTOOLCHAIN=local.
 #   (nodejs LTS)                 frontend build/test (Vite, vitest) + Claude Code
 #   gh                           GitHub CLI (auth, PRs)
 #   docker-ce-cli                client only, no daemon — `make docker` talks to
@@ -51,12 +51,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # --- Go (official toolchain) --------------------------------------------------
-# apt's golang-go on Ubuntu 24.04 is 1.22; modernc.org/sqlite (and the backend
-# go.mod) require >= 1.26. Bake the matching 1.26.x so builds need no
+# apt's golang-go on Ubuntu 26.04 is 1.22; modernc.org/sqlite (and the backend
+# go.mod) require >= 1.27. Bake the matching 1.27.x so builds need no
 # GOTOOLCHAIN auto-download. arch derived so the image builds on amd64 and arm64.
 ENV GOPATH=/root/go
 ENV PATH=/usr/local/go/bin:/root/go/bin:$PATH
-RUN GO_VERSION=1.26.12 && ARCH="$(dpkg --print-architecture)" \
+RUN GO_VERSION=1.27.5 && ARCH="$(dpkg --print-architecture)" \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -o /tmp/go.tgz \
     && tar -C /usr/local -xzf /tmp/go.tgz \
     && rm /tmp/go.tgz \
@@ -112,8 +112,8 @@ RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
 # of in a home directory a volume might later shadow. Only chromium is fetched;
 # firefox and webkit would triple the size for nothing.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
-RUN npm install -g playwright@1.62.1 \
-    && npx --yes playwright@1.62.1 install --with-deps chromium \
+RUN npm install -g playwright@1.66.1 \
+    && npx --yes playwright@1.66.1 install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 
 # --- Race detector ------------------------------------------------------------

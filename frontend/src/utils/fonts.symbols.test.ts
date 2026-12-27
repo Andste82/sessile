@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { inflateSync } from 'node:zlib'
+import { brotliDecompressSync } from 'node:zlib'
 import { createRequire } from 'node:module'
 
 // This file exists because the first font shipped for issue #46 did not contain
@@ -8,16 +8,15 @@ import { createRequire } from 'node:module'
 // subset was cut from; what survived the cut was 841 glyphs of Roman numerals.
 // Nothing in the build could tell, because nothing looked inside the file.
 //
-// So this looks inside the file. It reads the .woff beside the .woff2 the app
-// serves — same glyphs, a container that is a zlib blob per table rather than a
-// brotli stream, so it can be read here without a font toolchain.
+// So this looks inside the file: the very .woff2 the app serves. A woff2 is a
+// table directory followed by one brotli stream holding all tables back to back.
 
 const require = createRequire(import.meta.url)
 // Both faces the app ships. They divide the blocks between them, so a character
 // only has to be in one of them.
 const fontFiles = [
-  '@fontsource/noto-sans-symbols-2/files/noto-sans-symbols-2-symbols-400-normal.woff',
-  '@fontsource/noto-sans-symbols/files/noto-sans-symbols-symbols-400-normal.woff',
+  '@fontsource/noto-sans-symbols-2/files/noto-sans-symbols-2-symbols-400-normal.woff2',
+  '@fontsource/noto-sans-symbols/files/noto-sans-symbols-symbols-400-normal.woff2',
 ].map((m) => require.resolve(m))
 
 interface Font {
@@ -28,20 +27,49 @@ interface Font {
   advanceOf(glyph: number): number
 }
 
-function readWoff(path: string): Font {
+function readWoff2(path: string): Font {
   const b = readFileSync(path)
-  if (b.toString('ascii', 0, 4) !== 'wOFF') throw new Error(`${path} is not WOFF1`)
+  if (b.toString('ascii', 0, 4) !== 'wOF2') throw new Error(`${path} is not WOFF2`)
 
-  const tables: Record<string, Buffer> = {}
+  let at = 48
+  // UIntBase128: seven bits a byte, the high bit says another one follows.
+  const base128 = () => {
+    let value = 0
+    let byte: number
+    do {
+      byte = b[at++]
+      value = value * 128 + (byte & 0x7f)
+    } while (byte & 0x80)
+    return value
+  }
+
+  // The directory names common tables by index; only these matter here.
+  const known: Record<number, string> = { 0: 'cmap', 1: 'head', 2: 'hhea', 3: 'hmtx' }
+  const entries: { tag: string; length: number; transformed: boolean }[] = []
   const numTables = b.readUInt16BE(12)
   for (let i = 0; i < numTables; i++) {
-    const dir = 44 + i * 20
-    const tag = b.toString('ascii', dir, dir + 4)
-    const offset = b.readUInt32BE(dir + 4)
-    const compressed = b.readUInt32BE(dir + 8)
-    const original = b.readUInt32BE(dir + 12)
-    const raw = b.subarray(offset, offset + compressed)
-    tables[tag] = compressed === original ? raw : inflateSync(raw)
+    const flags = b[at++]
+    const index = flags & 0x3f
+    let tag = known[index] ?? ''
+    if (index === 63) {
+      tag = b.toString('ascii', at, at + 4)
+      at += 4
+    }
+    const version = flags >> 6
+    // glyf (10) and loca (11) invert the meaning of version 0.
+    const transformed = index === 10 || index === 11 ? version === 0 : version !== 0
+    const original = base128()
+    entries.push({ tag, length: transformed ? base128() : original, transformed })
+  }
+
+  const data = brotliDecompressSync(b.subarray(at, at + b.readUInt32BE(20)))
+  const tables: Record<string, Buffer> = {}
+  let offset = 0
+  let hmtxTransformed = false
+  for (const e of entries) {
+    tables[e.tag] = data.subarray(offset, offset + e.length)
+    offset += e.length
+    if (e.tag === 'hmtx') hmtxTransformed = e.transformed
   }
 
   const unitsPerEm = tables.head.readUInt16BE(18)
@@ -50,8 +78,12 @@ function readWoff(path: string): Font {
   return {
     unitsPerEm,
     glyphOf: (cp) => lookupCmap(tables.cmap, cp),
-    advanceOf: (g) =>
-      tables.hmtx.readUInt16BE(Math.min(g, longMetrics - 1) * 4) / unitsPerEm,
+    // Transformed hmtx is a flags byte, then the advance widths alone.
+    advanceOf: (g) => {
+      const i = Math.min(g, longMetrics - 1)
+      const at = hmtxTransformed ? 1 + i * 2 : i * 4
+      return tables.hmtx.readUInt16BE(at) / unitsPerEm
+    },
   }
 }
 
@@ -137,7 +169,7 @@ const SIZE_ADJUST = 0.65
 const CELL_EM = 0.6
 
 describe('the shipped symbol fonts', () => {
-  const fonts = fontFiles.map(readWoff)
+  const fonts = fontFiles.map(readWoff2)
 
   /** The face that carries this codepoint, or null if neither does. */
   function faceFor(cp: number): { font: Font; glyph: number } | null {
