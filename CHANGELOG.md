@@ -23,6 +23,10 @@ now needs Go 1.27.5 or newer.
 - Fixed: programs could not write to the clipboard with OSC 52. Over plain
   HTTP this works only shortly after a key press or tap, as browsers require.
   Reloading a session does not repeat old clipboard writes.
+- Fixed: programs could not write to the clipboard with OSC 52 (over HTTPS or
+  `localhost`).
+- The key bar on phones has a paste button, since a long press now selects text
+  instead of opening the browser's paste menu.
 - Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
   for now, because 6.0 changes how scrolling behaves.
 
