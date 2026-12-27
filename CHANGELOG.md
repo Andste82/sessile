@@ -20,7 +20,8 @@ now needs Go 1.27.5 or newer.
 - Security updates: `golang.org/x/crypto` and `golang.org/x/net` (denial of
   service in SSH and HTTP/2), and the frontend dependencies and build tools
   flagged by `npm audit`.
-- Fixed: programs could not write to the clipboard with OSC 52.
+- Fixed: programs could not write to the clipboard with OSC 52. Over plain
+  HTTP this works only shortly after a key press or tap, as browsers require.
 - Dependencies and toolchains updated: Go 1.27, Node 26. xterm.js stays on 5.5
   for now, because 6.0 changes how scrolling behaves.
 

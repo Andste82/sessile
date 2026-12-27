@@ -1,5 +1,6 @@
 import { ref, shallowRef, watch } from "vue";
 import { Terminal } from "@xterm/xterm";
+import { copyWithoutClipboardApi } from "@/utils/clipboardWrite";
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -265,17 +266,22 @@ export function useTerminal() {
   // process in the session pull whatever the user last copied, so readText
   // answers with an empty string. Sessions are mirrored into every open tab;
   // only the tab the user is looking at writes, or each mirror would race to
-  // overwrite the clipboard. A refused write (insecure context, no user
+  // overwrite the clipboard. Over plain http there is no Clipboard API, and the
+  // older copy command is tried instead. A refused write (no recent user
   // gesture) is dropped — the terminal must not break over a clipboard.
   const clipboardProvider: IClipboardProvider = {
     readText: () => "",
     async writeText(_selection, text) {
       if (!document.hasFocus()) return;
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        // Clipboard access denied; nothing sensible to do.
+      if (window.isSecureContext && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {
+          // Refused: the copy command below may still be allowed.
+        }
       }
+      copyWithoutClipboardApi(document, text);
     },
   };
 
