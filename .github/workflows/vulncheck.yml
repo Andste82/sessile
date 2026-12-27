@@ -1,0 +1,31 @@
+name: Weekly vulncheck
+
+# ci.yml runs govulncheck only when something is pushed. The vulnerability
+# database moves on its own, so look once a week as well: a red run means there
+# is something to update.
+
+on:
+  schedule:
+    # Mondays 04:00 UTC (05:00 or 06:00 in Germany).
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: govulncheck
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
