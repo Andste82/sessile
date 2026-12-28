@@ -7,7 +7,11 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { applyUnicodeVersion } from "@/utils/unicode";
-import { scrollTargetFor, type MouseTracking } from "@/utils/gesture";
+import {
+  scrollTargetFor,
+  wheelPixels,
+  type MouseTracking,
+} from "@/utils/gesture";
 import { useUiStore } from "@/stores/ui";
 import { loadSymbolFont, terminalFontFamily } from "@/utils/fonts";
 import { planReconnect, type ConnStatus } from "@/utils/reconnect";
@@ -148,6 +152,7 @@ export function useTerminal() {
   let touchLastY = 0;
   let touchLastX = 0;
   let touchAccum = 0; // sub-line remainder in px, so drags track the finger 1:1
+  let arrowAccum = 0; // the same for a wheel turned into cursor keys
   let velocity = 0; // px/ms, smoothed — drives the flick momentum
   let lastMoveAt = 0;
   let momentumFrame: number | null = null;
@@ -331,22 +336,9 @@ export function useTerminal() {
     observer.observe(el);
 
     hostEl = el;
-    // Capture, and stopped there (issue #64): xterm binds touch scrolling of its
-    // own to the .xterm element below us, and its cancel() does not stop
-    // propagation, so both scrollers ran on every move. They settle on different
-    // clocks — ours moves ydisp synchronously, xterm's moves the viewport's
-    // scrollTop and applies a rounded line delta from the scroll event the
-    // browser dispatches later, while xterm's rAF sync writes scrollTop back
-    // from ydisp in between. Whichever landed first decided whether a swipe
-    // scrolled once, twice, or (when the late delta cancelled ours) not at all.
-    // Taking the gesture in the capture phase leaves exactly one scroller.
-    //
-    // Every touchstart and touchmove is withheld, not only the ones we act on:
-    // xterm tracks the finger from one event to the next, so letting a single
-    // move through after swallowing its predecessors would hand it a stale
-    // position and a jump the size of the whole drag. Only touchmove is
-    // cancelled, so a tap still reaches xterm as the click that focuses the
-    // terminal and drives selection.
+    // Touch scrolling is ours: xterm has none. Only touchmove is cancelled, so
+    // a tap still reaches xterm as the click that focuses the terminal and
+    // drives selection.
     //
     // Non-passive: onTouchMove must be able to cancel the browser's own gesture.
     const ownGesture = { passive: false, capture: true };
@@ -361,20 +353,9 @@ export function useTerminal() {
     el.addEventListener("pointercancel", onPointerCancel);
     el.addEventListener("contextmenu", onContextMenu, true);
 
-    // The other half of "one scroller at a time" (issue #64). Blocking xterm's
-    // touch handling is not enough on its own: xterm also writes
-    // .xterm-viewport's scrollTop from ydisp on an animation frame, and reads
-    // it back on the scroll event the browser dispatches afterwards, turning it
-    // into a line delta of its own. It may skip exactly one such event, so the
-    // round trip only balances while writes and events alternate. A busy frame
-    // or a write landing mid-gesture breaks that, and the delta then computed
-    // from a scrollTop we have since scrolled past drags the buffer back where
-    // it came from — the leftover "one line per swipe, then fine again".
-    // While the finger or its momentum owns the terminal we are the only thing
-    // that may move the buffer, so the event never reaches xterm. Capture
-    // reaches it despite scroll not bubbling: the capture phase walks the
-    // ancestors of the target either way.
-    el.addEventListener("scroll", onViewportScroll, true);
+    // The wheel is ours too, see onWheel. Capture phase: it has to be taken
+    // before xterm's own scroll handling below us sees it.
+    el.addEventListener("wheel", onWheel, ownGesture);
 
     // Capture phase on the host: xterm binds its own composition and input
     // handlers directly to the helper textarea, and a capture listener on an
@@ -817,12 +798,31 @@ export function useTerminal() {
     }
   }
 
-  // onViewportScroll withholds a viewport scroll event from xterm for as long
-  // as the gesture owns the terminal — see the listener registration in open().
-  // Outside a gesture the event is xterm's own business: it is what turns a
-  // dragged scrollbar into a buffer scroll on a desktop.
-  function onViewportScroll(e: Event) {
-    if (touching || momentumFrame !== null) e.stopPropagation();
+  // onWheel scrolls by the distance the browser reports. xterm 6 has its own
+  // arithmetic instead, which moves half as far per mouse wheel notch and
+  // several times as far on a trackpad, and sends a single cursor key per event
+  // to a program on the alternate screen. A program with mouse tracking on gets
+  // its reports from xterm, and Ctrl (zoom) and Shift are left alone.
+  function onWheel(e: WheelEvent) {
+    const t = term.value;
+    const pitch = rowHeight();
+    if (!t || pitch <= 0 || e.deltaY === 0 || e.ctrlKey || e.shiftKey) return;
+    const mouse = t.modes.mouseTrackingMode as MouseTracking;
+    if (mouse !== "none" && mouse !== "x10") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dy = wheelPixels(e, pitch, t.rows);
+    if (t.buffer.active.type === "normal") {
+      scrollPixels(dy);
+      return;
+    }
+    arrowAccum += dy;
+    const lines = Math.trunc(arrowAccum / pitch);
+    if (lines === 0) return;
+    arrowAccum -= lines * pitch;
+    const intro = t.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[";
+    const key = intro + (lines < 0 ? "A" : "B");
+    t.input(key.repeat(Math.abs(lines)), true);
   }
 
   // rowHeight measures the rendered row pitch. .xterm-screen is sized to
@@ -882,12 +882,10 @@ export function useTerminal() {
     return true;
   }
 
-  // sendWheel hands the drag to xterm as a wheel event, which is the road the
-  // desktop already takes. xterm turns it into a mouse report for a program
-  // that asked for mouse tracking, or into cursor keys for one on the alternate
-  // screen — respecting application-cursor mode, the active mouse protocol, and
-  // its own sub-line accumulator. Encoding it here instead would mean a second
-  // copy of all three, free to drift from the one the wheel uses.
+  // sendWheel hands the drag on as a wheel event, which is the road the desktop
+  // already takes: onWheel turns it into cursor keys for a program on the
+  // alternate screen, and xterm into a mouse report for one that asked for
+  // mouse tracking.
   //
   // Pixel delta and the finger's position: xterm reads the coordinates to fill
   // in the row and column a mouse report carries.
@@ -1263,7 +1261,7 @@ export function useTerminal() {
       hostEl.removeEventListener("pointerup", onPointerUp);
       hostEl.removeEventListener("pointercancel", onPointerCancel);
       hostEl.removeEventListener("contextmenu", onContextMenu, true);
-      hostEl.removeEventListener("scroll", onViewportScroll, true);
+      hostEl.removeEventListener("wheel", onWheel, true);
       hostEl.removeEventListener("compositionstart", onCompositionStart, true);
       hostEl.removeEventListener("compositionend", onCompositionEnd, true);
       hostEl.removeEventListener("input", gateCompositionInput, true);

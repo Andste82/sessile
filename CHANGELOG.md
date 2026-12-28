@@ -12,6 +12,8 @@ README under [Upgrading](README.md#upgrading).
 
 ## Unreleased
 
+- The terminal now uses xterm.js 6. Its scrollbar looks different; mouse wheel
+  and trackpad scroll as far as before.
 - Fixed: the buttons on the dashboard cards showed only on mouse hover, so on
   tablets they were invisible but could still be tapped. They are always shown.
 - Fixed: after a full-screen program such as htop or Claude Code had run for a

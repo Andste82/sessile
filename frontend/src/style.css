@@ -86,7 +86,7 @@ body {
    preventDefault() alone races with an already-started pull-to-refresh. */
 .terminal-host,
 .terminal-host .xterm,
-.terminal-host .xterm-viewport,
+.terminal-host .xterm-scrollable-element,
 .terminal-host .xterm-screen {
   touch-action: none;
   overscroll-behavior: contain;
