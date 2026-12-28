@@ -14,6 +14,8 @@ README under [Upgrading](README.md#upgrading).
 
 - Fixed: the buttons on the dashboard cards showed only on mouse hover, so on
   tablets they were invisible but could still be tapped. They are always shown.
+- Fixed: after a full-screen program such as htop or Claude Code had run for a
+  long time, a reload or restart drew its screens into the history.
 
 ## 0.9.0 — 2026-12-27
 

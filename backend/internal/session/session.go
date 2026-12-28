@@ -205,8 +205,14 @@ func (s *Session) infoLocked() Info {
 func (s *Session) attach(c Client) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	replay := sanitizeReplay(s.buffer.Snapshot())
-	if pre := s.modes.preamble(); len(pre) > 0 {
+	screen, data := s.buffer.contents()
+	replay := sanitizeReplay(data)
+	// The screen is the one the replay starts on, not the one the program is on
+	// now: a switch still inside the replay must happen where it happened, or
+	// the history before it is drawn on the alternate screen and lost.
+	modes := s.modes
+	modes.alt = screen
+	if pre := modes.preamble(); len(pre) > 0 {
 		// Prepended rather than sent as a frame of its own: §5 describes the
 		// replay as one binary send, and the guard keeps a session with nothing
 		// to restore on the copy-free path sanitizeReplay already gives it.

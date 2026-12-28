@@ -304,7 +304,7 @@ func TestAttachRestoresModesEvictedFromTheBuffer(t *testing.T) {
 	}
 
 	// The premise: the snapshot really has lost them.
-	snapshot := s.buffer.Snapshot()
+	_, snapshot := s.buffer.contents()
 	for _, mode := range []string{"?1049h", "?1002h", "?1006h", "?25l"} {
 		if bytes.Contains(snapshot, []byte(mode)) {
 			t.Fatalf("test is not exercising eviction: snapshot still has %s", mode)
@@ -434,7 +434,11 @@ func TestSessionModesFromARealShell(t *testing.T) {
 		var seen modeScanner
 		if len(c.sent) == 1 {
 			if got, _ := seen.scan(c.sent[0]); got == want {
-				if !bytes.HasPrefix(c.sent[0], want.preamble()) {
+				// The screen switch is still in the replay, so the preamble
+				// leaves it there.
+				pre := want
+				pre.alt = ""
+				if !bytes.HasPrefix(c.sent[0], pre.preamble()) {
 					t.Error("the replay does not start with the preamble")
 				}
 				return
@@ -444,5 +448,28 @@ func TestSessionModesFromARealShell(t *testing.T) {
 			t.Fatalf("the session never reported %+v", want)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// The preamble names the screen the replay starts on. A program that is running
+// now but started within the replay must not take the history with it.
+func TestAttachKeepsTheHistoryOffTheAlternateScreen(t *testing.T) {
+	s := &Session{
+		ID:      "44444444-5555-6666-7777-888888888888",
+		Status:  StatusRunning,
+		buffer:  NewRingBuffer(1 << 16),
+		clients: make(map[Client]clientGeom),
+	}
+	const out = "$ ls\r\n$ htop\r\n\x1b[?1049hframe"
+	var scanner modeScanner
+	state, _ := scanner.scan([]byte(out))
+	s.setModes(state)
+	_, _ = s.buffer.Write([]byte(out))
+
+	c := &recordingClient{id: "c1"}
+	s.attach(c)
+
+	if len(c.sent) != 1 || string(c.sent[0]) != out {
+		t.Errorf("sent %q, want %q", c.sent, out)
 	}
 }
