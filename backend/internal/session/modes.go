@@ -134,6 +134,9 @@ func (m *modeScanner) scan(data []byte) (termModes, bool) {
 			case '>': // DECKPNM — numeric keypad
 				m.modes.appKeypad = false
 				m.st = vtGround
+			case 'c': // RIS, what `reset` sends: everything back to the start
+				m.modes, m.kitty = termModes{}, nil
+				m.st = vtGround
 			case 0x1b:
 				m.st = vtEsc // ESC ESC: the second one introduces
 			default:
